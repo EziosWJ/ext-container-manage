@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN" data-theme-preference="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="GoDesk 容器管理：Docker 与 Podman 引擎、容器、Compose、镜像、网络与存储卷。">
+  <title>容器管理 · GoDesk</title>
+  <script>
+    /* 首帧零闪烁：在样式表加载前确定主题与强调色。
+       优先同源宿主（GoDesk）documentElement 属性，其次本地存储，最后跟随系统。 */
+    (function () {
+      "use strict";
+      var THEMES = ["system", "light", "dark"];
+      var ACCENTS = ["blue", "iris", "teal", "amber", "rose"];
+      var THEME_KEY = "godesk-theme";
+      var LEGACY_THEME_KEY = "react-web-desktop-theme";
+      var ACCENT_KEY = "godesk-accent";
+      var root = document.documentElement;
+
+      function read(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch (error) {
+          return null;
+        }
+      }
+      function isTheme(value) {
+        return typeof value === "string" && THEMES.indexOf(value) !== -1;
+      }
+      function isAccent(value) {
+        return typeof value === "string" && ACCENTS.indexOf(value) !== -1;
+      }
+
+      var hostTheme = null;
+      var hostPreference = null;
+      var hostAccent = null;
+      try {
+        if (window.parent && window.parent !== window) {
+          var data = window.parent.document.documentElement.dataset;
+          if (data.theme === "light" || data.theme === "dark") hostTheme = data.theme;
+          if (isTheme(data.themePreference)) hostPreference = data.themePreference;
+          if (isAccent(data.accent)) hostAccent = data.accent;
+        }
+      } catch (error) {
+        /* 跨域宿主：静默回退到本地配置。 */
+      }
+
+      var stored = read(THEME_KEY);
+      if (!isTheme(stored)) stored = read(LEGACY_THEME_KEY);
+      var preference = hostTheme ? (hostPreference || hostTheme) : (isTheme(stored) ? stored : "system");
+
+      var storedAccent = read(ACCENT_KEY);
+      var accent = hostAccent || (isAccent(storedAccent) ? storedAccent : "blue");
+
+      var prefersDark = false;
+      try {
+        prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      } catch (error) {
+        prefersDark = false;
+      }
+
+      var theme = hostTheme || (preference === "system" ? (prefersDark ? "dark" : "light") : preference);
+
+      root.dataset.theme = theme;
+      root.dataset.themePreference = preference;
+      root.dataset.accent = accent;
+    })();
+  </script>
+  <link rel="stylesheet" href="./fonts/fonts.css">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div id="app"></div>
+  <noscript>
+    <p class="cm-noscript">容器管理需要启用 JavaScript 才能运行。</p>
+  </noscript>
+</body>
+</html>

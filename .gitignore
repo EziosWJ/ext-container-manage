@@ -1,0 +1,14 @@
+# GoDesk Extension Host runtime data
+.ext/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Logs
+*.log

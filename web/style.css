@@ -1,0 +1,4327 @@
+/* ext-container-manage — GoDesk 容器管理设计系统
+   令牌严格复用 GoDesk `--godesk-*`；全部组件以 `cm-` 前缀命名。
+   桌面壳层锁定 100dvh，使用 CSS 容器查询 app 实现 600 / 960 两档断点。 */
+
+/* ==========================================================================
+   1. GoDesk Token — 浅色
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  --godesk-canvas: #F3F3F3;
+  --godesk-surface: #FFFFFF;
+  --godesk-subtle: #F9F9F9;
+  --godesk-panel: #F6F6F6;
+  --godesk-raised: #FCFCFC;
+  --godesk-shell: #F4F4F4;
+  --godesk-fg: #242424;
+  --godesk-muted: #595959;
+  --godesk-divider: rgb(0 0 0 / 7%);
+  --godesk-border: #00000026;
+  --godesk-window-border: rgb(0 0 0 / 12%);
+  --godesk-hover: #EDEDED;
+  --godesk-pressed: #E5E5E5;
+  --godesk-success: #186344;
+  --godesk-warning: #784800;
+  --godesk-danger: #A3293D;
+  --godesk-on-danger: #FFFFFF;
+  --godesk-info: #285984;
+  --godesk-disabled: #747474;
+  --godesk-scrim: rgb(0 0 0 / 42%);
+
+  --godesk-acrylic-bg: rgb(249 249 249 / 78%);
+  --godesk-acrylic-strong: rgb(252 252 252 / 92%);
+  --godesk-acrylic-blur: blur(28px) saturate(160%);
+  --godesk-acrylic-highlight: rgb(255 255 255 / 65%);
+  --godesk-mica-bg: var(--godesk-panel);
+  --godesk-mica-inactive: var(--godesk-shell);
+  --godesk-shadow-overlay: 0 2px 6px rgb(0 0 0 / 8%), 0 12px 32px rgb(0 0 0 / 12%);
+  --godesk-shadow-window: 0 2px 6px rgb(0 0 0 / 7%), 0 12px 32px rgb(0 0 0 / 10%);
+  --godesk-shadow-window-active: 0 4px 10px rgb(0 0 0 / 10%), 0 20px 48px rgb(0 0 0 / 17%);
+
+  --godesk-font-ui: "Figtree Variable", "Noto Sans SC Variable", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif;
+  --godesk-font-mono-fallback: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
+  --godesk-font-mono: "JetBrains Mono Variable", var(--godesk-font-mono-fallback);
+
+  --godesk-taskbar: 48px;
+  --godesk-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --godesk-titlebar: 38px;
+  --godesk-toolbar: 44px;
+  --godesk-control-compact: 32px;
+  --godesk-control: 36px;
+  --godesk-control-touch: 44px;
+  --godesk-row-compact: 32px;
+  --godesk-row: 40px;
+  --godesk-radius-control: 0.375rem;
+  --godesk-radius-overlay: 0.5rem;
+  --godesk-radius-window: 0.75rem;
+  --godesk-duration-feedback: 120ms;
+  --godesk-duration-overlay: 180ms;
+
+  /* 强调色色板（浅色）：映射到 --godesk-accent* 与 --godesk-selected */
+  --cm-palette-blue: #0067C0;
+  --cm-palette-blue-hover: #005FB8;
+  --cm-palette-blue-pressed: #004E98;
+  --cm-palette-blue-on: #FFFFFF;
+  --cm-palette-blue-selected: #F0F6FC;
+
+  --cm-palette-iris: #6246B5;
+  --cm-palette-iris-hover: #543A9F;
+  --cm-palette-iris-pressed: #483285;
+  --cm-palette-iris-on: #FFFFFF;
+  --cm-palette-iris-selected: #F3EFFB;
+
+  --cm-palette-teal: #007C7B;
+  --cm-palette-teal-hover: #006E6D;
+  --cm-palette-teal-pressed: #005D5C;
+  --cm-palette-teal-on: #FFFFFF;
+  --cm-palette-teal-selected: #ECF7F6;
+
+  --cm-palette-amber: #B45309;
+  --cm-palette-amber-hover: #A24708;
+  --cm-palette-amber-pressed: #8D3D07;
+  --cm-palette-amber-on: #FFFFFF;
+  --cm-palette-amber-selected: #FBF2E8;
+
+  --cm-palette-rose: #BE185D;
+  --cm-palette-rose-hover: #A91452;
+  --cm-palette-rose-pressed: #941147;
+  --cm-palette-rose-on: #FFFFFF;
+  --cm-palette-rose-selected: #FCEEF4;
+}
+
+/* ==========================================================================
+   2. GoDesk Token — 深色
+   ========================================================================== */
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --godesk-canvas: #1C1C1C;
+  --godesk-surface: #202020;
+  --godesk-subtle: #272727;
+  --godesk-panel: #2C2C2C;
+  --godesk-raised: #323232;
+  --godesk-shell: #202020;
+  --godesk-fg: #F5F5F5;
+  --godesk-muted: #C0C0C0;
+  --godesk-divider: rgb(255 255 255 / 8%);
+  --godesk-border: #FFFFFF26;
+  --godesk-window-border: rgb(255 255 255 / 12%);
+  --godesk-hover: #363636;
+  --godesk-pressed: #404040;
+  --godesk-success: #88D6AF;
+  --godesk-warning: #F6CC86;
+  --godesk-danger: #FF9BAA;
+  --godesk-on-danger: #1C1C1C;
+  --godesk-info: #9FC5EA;
+  --godesk-disabled: #959595;
+  --godesk-scrim: rgb(0 0 0 / 56%);
+
+  --godesk-acrylic-bg: rgb(32 32 32 / 78%);
+  --godesk-acrylic-strong: rgb(44 44 44 / 92%);
+  --godesk-acrylic-highlight: rgb(255 255 255 / 8%);
+  --godesk-shadow-overlay: 0 2px 8px rgb(0 0 0 / 24%), 0 14px 36px rgb(0 0 0 / 38%);
+  --godesk-shadow-window: 0 3px 8px rgb(0 0 0 / 22%), 0 14px 36px rgb(0 0 0 / 34%);
+  --godesk-shadow-window-active: 0 5px 12px rgb(0 0 0 / 27%), 0 22px 52px rgb(0 0 0 / 48%);
+
+  --cm-palette-blue: #60CDFF;
+  --cm-palette-blue-hover: #7AD6FF;
+  --cm-palette-blue-pressed: #4CC2FF;
+  --cm-palette-blue-on: #002233;
+  --cm-palette-blue-selected: #263A45;
+
+  --cm-palette-iris: #BBA7FA;
+  --cm-palette-iris-hover: #CDBEFF;
+  --cm-palette-iris-pressed: #AA92EF;
+  --cm-palette-iris-on: #211A30;
+  --cm-palette-iris-selected: #373146;
+
+  --cm-palette-teal: #4FD1C5;
+  --cm-palette-teal-hover: #72DED4;
+  --cm-palette-teal-pressed: #3DBFB3;
+  --cm-palette-teal-on: #052824;
+  --cm-palette-teal-selected: #233A38;
+
+  --cm-palette-amber: #FBBF24;
+  --cm-palette-amber-hover: #FCD34D;
+  --cm-palette-amber-pressed: #F5AE15;
+  --cm-palette-amber-on: #302000;
+  --cm-palette-amber-selected: #3C3423;
+
+  --cm-palette-rose: #F472B6;
+  --cm-palette-rose-hover: #F897CB;
+  --cm-palette-rose-pressed: #ED60AB;
+  --cm-palette-rose-on: #320E25;
+  --cm-palette-rose-selected: #412D39;
+}
+
+/* 首帧或宿主未写入 data-theme 时，按系统偏好回退深色 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --godesk-canvas: #1C1C1C;
+    --godesk-surface: #202020;
+    --godesk-subtle: #272727;
+    --godesk-panel: #2C2C2C;
+    --godesk-raised: #323232;
+    --godesk-shell: #202020;
+    --godesk-fg: #F5F5F5;
+    --godesk-muted: #C0C0C0;
+    --godesk-divider: rgb(255 255 255 / 8%);
+    --godesk-border: #FFFFFF26;
+    --godesk-window-border: rgb(255 255 255 / 12%);
+    --godesk-hover: #363636;
+    --godesk-pressed: #404040;
+    --godesk-success: #88D6AF;
+    --godesk-warning: #F6CC86;
+    --godesk-danger: #FF9BAA;
+    --godesk-on-danger: #1C1C1C;
+    --godesk-info: #9FC5EA;
+    --godesk-disabled: #959595;
+    --godesk-scrim: rgb(0 0 0 / 56%);
+
+    --godesk-acrylic-bg: rgb(32 32 32 / 78%);
+    --godesk-acrylic-strong: rgb(44 44 44 / 92%);
+    --godesk-acrylic-highlight: rgb(255 255 255 / 8%);
+    --godesk-shadow-overlay: 0 2px 8px rgb(0 0 0 / 24%), 0 14px 36px rgb(0 0 0 / 38%);
+    --godesk-shadow-window: 0 3px 8px rgb(0 0 0 / 22%), 0 14px 36px rgb(0 0 0 / 34%);
+    --godesk-shadow-window-active: 0 5px 12px rgb(0 0 0 / 27%), 0 22px 52px rgb(0 0 0 / 48%);
+
+    --cm-palette-blue: #60CDFF;
+    --cm-palette-blue-hover: #7AD6FF;
+    --cm-palette-blue-pressed: #4CC2FF;
+    --cm-palette-blue-on: #002233;
+    --cm-palette-blue-selected: #263A45;
+
+    --cm-palette-iris: #BBA7FA;
+    --cm-palette-iris-hover: #CDBEFF;
+    --cm-palette-iris-pressed: #AA92EF;
+    --cm-palette-iris-on: #211A30;
+    --cm-palette-iris-selected: #373146;
+
+    --cm-palette-teal: #4FD1C5;
+    --cm-palette-teal-hover: #72DED4;
+    --cm-palette-teal-pressed: #3DBFB3;
+    --cm-palette-teal-on: #052824;
+    --cm-palette-teal-selected: #233A38;
+
+    --cm-palette-amber: #FBBF24;
+    --cm-palette-amber-hover: #FCD34D;
+    --cm-palette-amber-pressed: #F5AE15;
+    --cm-palette-amber-on: #302000;
+    --cm-palette-amber-selected: #3C3423;
+
+    --cm-palette-rose: #F472B6;
+    --cm-palette-rose-hover: #F897CB;
+    --cm-palette-rose-pressed: #ED60AB;
+    --cm-palette-rose-on: #320E25;
+    --cm-palette-rose-selected: #412D39;
+  }
+}
+
+/* ==========================================================================
+   3. 强调色映射（5 套 × 浅/深）
+   ========================================================================== */
+
+:root {
+  --godesk-accent: var(--cm-palette-blue);
+  --godesk-accent-hover: var(--cm-palette-blue-hover);
+  --godesk-accent-pressed: var(--cm-palette-blue-pressed);
+  --godesk-on-accent: var(--cm-palette-blue-on);
+  --godesk-focus: var(--godesk-accent);
+  --godesk-selected: var(--cm-palette-blue-selected);
+}
+
+:root[data-accent="iris"] {
+  --godesk-accent: var(--cm-palette-iris);
+  --godesk-accent-hover: var(--cm-palette-iris-hover);
+  --godesk-accent-pressed: var(--cm-palette-iris-pressed);
+  --godesk-on-accent: var(--cm-palette-iris-on);
+  --godesk-focus: var(--godesk-accent);
+  --godesk-selected: var(--cm-palette-iris-selected);
+}
+
+:root[data-accent="teal"] {
+  --godesk-accent: var(--cm-palette-teal);
+  --godesk-accent-hover: var(--cm-palette-teal-hover);
+  --godesk-accent-pressed: var(--cm-palette-teal-pressed);
+  --godesk-on-accent: var(--cm-palette-teal-on);
+  --godesk-focus: var(--godesk-accent);
+  --godesk-selected: var(--cm-palette-teal-selected);
+}
+
+:root[data-accent="amber"] {
+  --godesk-accent: var(--cm-palette-amber);
+  --godesk-accent-hover: var(--cm-palette-amber-hover);
+  --godesk-accent-pressed: var(--cm-palette-amber-pressed);
+  --godesk-on-accent: var(--cm-palette-amber-on);
+  --godesk-focus: var(--godesk-accent);
+  --godesk-selected: var(--cm-palette-amber-selected);
+}
+
+:root[data-accent="rose"] {
+  --godesk-accent: var(--cm-palette-rose);
+  --godesk-accent-hover: var(--cm-palette-rose-hover);
+  --godesk-accent-pressed: var(--cm-palette-rose-pressed);
+  --godesk-on-accent: var(--cm-palette-rose-on);
+  --godesk-focus: var(--godesk-accent);
+  --godesk-selected: var(--cm-palette-rose-selected);
+}
+
+/* ==========================================================================
+   4. 派生语义令牌（全部由 --godesk-* 混合，避免硬编码主题色）
+   ========================================================================== */
+
+:root {
+  --cm-nav-width: 196px;
+  --cm-statusbar: 32px;
+  --cm-statusbar-safe: calc(var(--cm-statusbar) + env(safe-area-inset-bottom, 0px));
+  --cm-row-height: 36px;
+
+  --cm-border-soft: color-mix(in srgb, var(--godesk-border) 42%, var(--godesk-divider));
+  --cm-border-control: color-mix(in srgb, var(--godesk-border) 58%, var(--godesk-divider));
+  --cm-border-control-hover: color-mix(in srgb, var(--godesk-fg) 26%, var(--godesk-divider));
+
+  --cm-tint-accent: color-mix(in srgb, var(--godesk-accent) 12%, var(--godesk-surface));
+  --cm-tint-success: color-mix(in srgb, var(--godesk-success) 12%, var(--godesk-surface));
+  --cm-tint-warning: color-mix(in srgb, var(--godesk-warning) 12%, var(--godesk-surface));
+  --cm-tint-danger: color-mix(in srgb, var(--godesk-danger) 12%, var(--godesk-surface));
+  --cm-tint-info: color-mix(in srgb, var(--godesk-info) 12%, var(--godesk-surface));
+
+  --cm-code-bg: color-mix(in srgb, var(--godesk-panel) 55%, var(--godesk-subtle));
+  --cm-code-gutter: color-mix(in srgb, var(--godesk-panel) 80%, var(--godesk-subtle));
+  --cm-console-bg: color-mix(in srgb, var(--godesk-canvas) 58%, var(--godesk-panel));
+  --cm-shadow-inset: inset 0 1px var(--godesk-acrylic-highlight);
+}
+
+/* ==========================================================================
+   5. 基础重置
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+html {
+  text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow: hidden;
+  background: var(--godesk-canvas);
+  color: var(--godesk-fg);
+  font: 400 0.875rem/1.25rem var(--godesk-font-ui);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#app {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  container: app / inline-size;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--godesk-accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--godesk-focus);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--godesk-accent) 28%, transparent);
+  color: var(--godesk-fg);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--godesk-fg) 26%, transparent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--godesk-fg) 24%, transparent);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--godesk-fg) 38%, transparent);
+  background-clip: content-box;
+}
+
+.cm-noscript {
+  margin: 24px;
+  padding: 12px 14px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-surface);
+  color: var(--godesk-muted);
+}
+
+/* ==========================================================================
+   6. 应用壳层
+   ========================================================================== */
+
+.cm-shell {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--godesk-canvas);
+  color: var(--godesk-fg);
+  --cm-nav-width: 196px;
+}
+
+/* 兼容外壳把 topbar / main / statusbar 直接挂在 .cm-shell 下的写法 */
+.cm-shell:not(:has(> .cm-workspace)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.cm-workspace {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cm-sidebar {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(280px, 84cqi);
+  min-height: 0;
+  padding: 8px 8px 10px;
+  border-inline-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-mica-bg);
+  box-shadow: none;
+  transform: translateX(-100%);
+  transition: transform var(--godesk-duration-overlay) ease-out;
+  overflow: hidden;
+}
+
+.cm-sidebar.is-open,
+.cm-sidebar[data-open="true"] {
+  transform: translateX(0);
+  box-shadow: var(--godesk-shadow-overlay);
+}
+
+.cm-sidebar-scrim {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--godesk-scrim);
+  opacity: 0;
+  visibility: hidden;
+  cursor: pointer;
+  transition: opacity var(--godesk-duration-overlay) ease-out,
+    visibility 0s linear var(--godesk-duration-overlay);
+}
+
+.cm-sidebar.is-open ~ .cm-sidebar-scrim,
+.cm-sidebar-scrim.is-open,
+.cm-sidebar-scrim[data-open="true"],
+.cm-shell.is-nav-open .cm-sidebar-scrim {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.cm-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--godesk-surface);
+}
+
+.cm-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* ==========================================================================
+   7. 侧栏：品牌 / 引擎胶囊 / NavigationView
+   ========================================================================== */
+
+.cm-brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 2px 6px 8px;
+  min-width: 0;
+}
+
+.cm-brand-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--godesk-accent);
+  color: var(--godesk-on-accent);
+}
+
+.cm-brand-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cm-brand-title {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.cm-brand-sub {
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-engine-pill {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--godesk-control-compact);
+  margin-block-end: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--cm-border-control);
+  border-radius: 999px;
+  background: var(--godesk-surface);
+  color: var(--godesk-fg);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-align: start;
+  transition: border-color var(--godesk-duration-feedback) ease-out,
+    background-color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-engine-pill:hover {
+  border-color: var(--godesk-accent);
+  background: var(--godesk-raised);
+}
+
+.cm-engine-pill[aria-expanded="true"] {
+  border-color: var(--godesk-accent);
+  background: var(--godesk-selected);
+}
+
+.cm-engine-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-engine-meta {
+  margin-inline-start: auto;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cm-engine-pill .cm-icon,
+.cm-engine-pill > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--godesk-muted);
+}
+
+.cm-nav {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding-block: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.cm-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cm-nav-group + .cm-nav-group {
+  margin-block-start: 10px;
+}
+
+.cm-nav-group-label {
+  padding: 6px 10px 4px;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1rem;
+  letter-spacing: 0.02em;
+}
+
+.cm-nav-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--godesk-control);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--godesk-radius-control);
+  background: transparent;
+  color: var(--godesk-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  text-align: start;
+  text-decoration: none;
+  transition: background-color var(--godesk-duration-feedback) ease-out,
+    color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-nav-link:hover {
+  background: var(--godesk-hover);
+  color: var(--godesk-fg);
+  text-decoration: none;
+}
+
+.cm-nav-link:active {
+  background: var(--godesk-pressed);
+}
+
+.cm-nav-link .cm-icon,
+.cm-nav-link > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--godesk-muted);
+}
+
+.cm-nav-link:hover .cm-icon,
+.cm-nav-link:hover > svg {
+  color: var(--godesk-fg);
+}
+
+.cm-nav-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-nav-link[aria-current="page"],
+.cm-nav-link.is-active {
+  background: var(--godesk-selected);
+  color: var(--godesk-fg);
+  font-weight: 600;
+}
+
+/* 全应用唯一允许的 3px 强调色竖条：左侧导航当前项 */
+.cm-nav-link[aria-current="page"]::before,
+.cm-nav-link.is-active::before {
+  content: "";
+  position: absolute;
+  inset-block: 7px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--godesk-accent);
+}
+
+.cm-nav-link[aria-current="page"] .cm-icon,
+.cm-nav-link[aria-current="page"] > svg,
+.cm-nav-link.is-active .cm-icon,
+.cm-nav-link.is-active > svg {
+  color: var(--godesk-accent);
+}
+
+.cm-nav-count {
+  flex: none;
+  min-width: 20px;
+  height: 18px;
+  margin-inline-start: auto;
+  padding-inline: 5px;
+  border-radius: 999px;
+  background: var(--godesk-panel);
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.cm-nav-link[aria-current="page"] .cm-nav-count,
+.cm-nav-link.is-active .cm-nav-count {
+  background: color-mix(in srgb, var(--godesk-accent) 16%, var(--godesk-selected));
+  color: var(--godesk-accent);
+}
+
+.cm-sidebar-footer {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  margin-block-start: 8px;
+  padding: 8px 10px 0;
+  border-block-start: 1px solid var(--godesk-divider);
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+.cm-sidebar-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   8. 顶部命令栏 / 底部状态栏
+   ========================================================================== */
+
+.cm-topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--godesk-toolbar);
+  padding: 0 8px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-nav-toggle,
+.cm-sidebar-toggle {
+  display: inline-flex;
+  flex: none;
+}
+
+.cm-topbar-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+
+/* Without a subtitle the title is the only line: centre it, keep no phantom row. */
+.cm-topbar-title:not(:has(> .cm-topbar-sub)) {
+  align-items: flex-start;
+}
+
+.cm-topbar-title :is(h1, .cm-topbar-heading) {
+  margin: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-topbar-sub {
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-topbar-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.cm-topbar-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin-inline: 2px;
+  background: var(--godesk-divider);
+}
+
+.cm-statusbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: var(--cm-statusbar-safe);
+  min-width: 0;
+  padding: 0 12px env(safe-area-inset-bottom, 0px);
+  border-block-start: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  overflow: hidden;
+}
+
+.cm-statusbar > * {
+  min-width: 0;
+}
+
+.cm-statusbar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-statusbar .cm-statusbar-spacer {
+  margin-inline-start: auto;
+}
+
+.cm-statusbar .cm-num {
+  color: var(--godesk-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   9. 按钮
+   ========================================================================== */
+
+.cm-btn {
+  --cm-btn-bg: transparent;
+  --cm-btn-fg: var(--godesk-fg);
+  --cm-btn-border: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--godesk-control);
+  max-width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--cm-btn-border);
+  border-radius: var(--godesk-radius-control);
+  background: var(--cm-btn-bg);
+  color: var(--cm-btn-fg);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  transition: background-color var(--godesk-duration-feedback) ease-out,
+    border-color var(--godesk-duration-feedback) ease-out,
+    color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-btn .cm-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-btn :is(svg, .cm-icon) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.cm-btn:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--godesk-hover);
+  text-decoration: none;
+}
+
+.cm-btn:not(:disabled):not([aria-disabled="true"]):active {
+  background: var(--godesk-pressed);
+}
+
+.cm-btn:disabled,
+.cm-btn[aria-disabled="true"] {
+  color: var(--godesk-disabled);
+  cursor: not-allowed;
+}
+
+.cm-btn:is(.primary, .cm-btn-primary, [data-variant="primary"]) {
+  --cm-btn-bg: var(--godesk-accent);
+  --cm-btn-fg: var(--godesk-on-accent);
+  --cm-btn-border: var(--godesk-accent);
+  font-weight: 600;
+}
+
+.cm-btn:is(.primary, .cm-btn-primary, [data-variant="primary"]):not(:disabled):hover {
+  background: var(--godesk-accent-hover);
+  border-color: var(--godesk-accent-hover);
+}
+
+.cm-btn:is(.primary, .cm-btn-primary, [data-variant="primary"]):not(:disabled):active {
+  background: var(--godesk-accent-pressed);
+  border-color: var(--godesk-accent-pressed);
+}
+
+.cm-btn:is(.secondary, .cm-btn-secondary, [data-variant="secondary"]) {
+  --cm-btn-bg: var(--godesk-surface);
+  --cm-btn-border: var(--cm-border-control);
+}
+
+.cm-btn:is(.secondary, .cm-btn-secondary, [data-variant="secondary"]):not(:disabled):hover {
+  border-color: var(--cm-border-control-hover);
+  background: var(--godesk-raised);
+}
+
+.cm-btn:is(.ghost, .cm-btn-ghost, [data-variant="ghost"]) {
+  --cm-btn-bg: transparent;
+}
+
+.cm-btn:is(.soft, .cm-btn-soft, [data-variant="soft"]) {
+  --cm-btn-bg: var(--godesk-selected);
+  --cm-btn-fg: var(--godesk-accent);
+}
+
+.cm-btn:is(.soft, .cm-btn-soft, [data-variant="soft"]):not(:disabled):hover {
+  background: color-mix(in srgb, var(--godesk-accent) 18%, var(--godesk-selected));
+}
+
+.cm-btn:is(.danger, .cm-btn-danger, [data-variant="danger"]) {
+  --cm-btn-bg: var(--godesk-danger);
+  --cm-btn-fg: var(--godesk-on-danger);
+  --cm-btn-border: var(--godesk-danger);
+  font-weight: 600;
+}
+
+.cm-btn:is(.danger, .cm-btn-danger, [data-variant="danger"]):not(:disabled):hover {
+  background: color-mix(in srgb, var(--godesk-danger) 90%, var(--godesk-fg));
+  border-color: color-mix(in srgb, var(--godesk-danger) 90%, var(--godesk-fg));
+}
+
+.cm-btn:is(.danger, .cm-btn-danger, [data-variant="danger"]):not(:disabled):active {
+  background: color-mix(in srgb, var(--godesk-danger) 80%, var(--godesk-fg));
+  border-color: color-mix(in srgb, var(--godesk-danger) 80%, var(--godesk-fg));
+}
+
+.cm-btn:is(.danger-ghost, .cm-btn-danger-ghost, [data-variant="danger-ghost"]) {
+  --cm-btn-fg: var(--godesk-danger);
+}
+
+.cm-btn:is(.danger-ghost, .cm-btn-danger-ghost, [data-variant="danger-ghost"]):not(:disabled):hover {
+  background: var(--cm-tint-danger);
+}
+
+.cm-btn:is(.compact, .cm-btn-compact, [data-size="compact"]) {
+  min-height: var(--godesk-control-compact);
+  padding-inline: 8px;
+  font-size: 0.75rem;
+}
+
+.cm-btn:is(.compact, .cm-btn-compact, [data-size="compact"]) :is(svg, .cm-icon) {
+  width: 14px;
+  height: 14px;
+}
+
+.cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]) {
+  width: var(--godesk-control);
+  min-width: var(--godesk-control);
+  padding: 0;
+}
+
+.cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]):is(.compact, [data-size="compact"]) {
+  width: var(--godesk-control-compact);
+  min-width: var(--godesk-control-compact);
+}
+
+.cm-btn[aria-pressed="true"]:not(:is(.primary, .danger, .cm-btn-primary, .cm-btn-danger)) {
+  background: var(--godesk-selected);
+  color: var(--godesk-accent);
+}
+
+.cm-btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+.cm-btn[aria-busy="true"] .cm-spinner {
+  width: 14px;
+  height: 14px;
+}
+
+/* ==========================================================================
+   10. 徽章 / 状态点 / 芯片
+   ========================================================================== */
+
+.cm-badge {
+  --cm-badge-fg: var(--godesk-muted);
+  --cm-badge-bg: var(--godesk-panel);
+  --cm-badge-border: transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--cm-badge-border);
+  border-radius: 999px;
+  background: var(--cm-badge-bg);
+  color: var(--cm-badge-fg);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
+.cm-badge :is(svg, .cm-icon) {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.cm-badge .cm-badge-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-badge:is(.success, .cm-badge-success, [data-tone="success"]) {
+  --cm-badge-fg: var(--godesk-success);
+  --cm-badge-bg: var(--cm-tint-success);
+  --cm-badge-border: color-mix(in srgb, var(--godesk-success) 26%, transparent);
+}
+
+.cm-badge:is(.warning, .cm-badge-warning, [data-tone="warning"]) {
+  --cm-badge-fg: var(--godesk-warning);
+  --cm-badge-bg: var(--cm-tint-warning);
+  --cm-badge-border: color-mix(in srgb, var(--godesk-warning) 26%, transparent);
+}
+
+.cm-badge:is(.danger, .cm-badge-danger, [data-tone="danger"]) {
+  --cm-badge-fg: var(--godesk-danger);
+  --cm-badge-bg: var(--cm-tint-danger);
+  --cm-badge-border: color-mix(in srgb, var(--godesk-danger) 26%, transparent);
+}
+
+.cm-badge:is(.info, .cm-badge-info, [data-tone="info"]) {
+  --cm-badge-fg: var(--godesk-info);
+  --cm-badge-bg: var(--cm-tint-info);
+  --cm-badge-border: color-mix(in srgb, var(--godesk-info) 26%, transparent);
+}
+
+.cm-badge:is(.neutral, .cm-badge-neutral, [data-tone="neutral"]) {
+  --cm-badge-fg: var(--godesk-muted);
+  --cm-badge-bg: var(--godesk-panel);
+}
+
+.cm-badge:is(.mono, .cm-mono) {
+  font-family: var(--godesk-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--godesk-muted);
+}
+
+.cm-dot:is(.success, [data-tone="success"], [data-status="running"], [data-status="active"]) {
+  background: var(--godesk-success);
+}
+
+.cm-dot:is(.warning, [data-tone="warning"], [data-status="degraded"], [data-status="restarting"]) {
+  background: var(--godesk-warning);
+}
+
+.cm-dot:is(.danger, [data-tone="danger"], [data-status="unhealthy"], [data-status="dead"], [data-status="failed"]) {
+  background: var(--godesk-danger);
+}
+
+.cm-dot:is(.info, [data-tone="info"]) {
+  background: var(--godesk-info);
+}
+
+.cm-dot:is(.neutral, [data-tone="neutral"], [data-status="exited"], [data-status="stopped"], [data-status="created"], [data-status="inactive"]) {
+  background: var(--godesk-muted);
+}
+
+.cm-dot:is(.accent, [data-tone="accent"]) {
+  background: var(--godesk-accent);
+}
+
+.cm-dot-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: cm-dot-pulse 1.8s ease-out infinite;
+}
+
+.cm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 22px;
+  padding: 1px 8px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-subtle);
+  color: var(--godesk-fg);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
+.cm-chip .cm-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-chip:is(.mono, .cm-mono, [data-mono]) {
+  font-family: var(--godesk-font-mono);
+}
+
+.cm-chip:is(.accent, [data-tone="accent"]) {
+  border-color: color-mix(in srgb, var(--godesk-accent) 32%, transparent);
+  background: var(--godesk-selected);
+  color: var(--godesk-accent);
+}
+
+.cm-chip:is(.success, [data-tone="success"]) {
+  border-color: color-mix(in srgb, var(--godesk-success) 32%, transparent);
+  background: var(--cm-tint-success);
+  color: var(--godesk-success);
+}
+
+.cm-chip:is(.warning, [data-tone="warning"]) {
+  border-color: color-mix(in srgb, var(--godesk-warning) 32%, transparent);
+  background: var(--cm-tint-warning);
+  color: var(--godesk-warning);
+}
+
+.cm-chip:is(.danger, [data-tone="danger"]) {
+  border-color: color-mix(in srgb, var(--godesk-danger) 32%, transparent);
+  background: var(--cm-tint-danger);
+  color: var(--godesk-danger);
+}
+
+.cm-chips,
+.cm-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cm-section,
+.cm-page,
+.cm-stack {
+  --cm-gap: 12px;
+}
+
+/* ==========================================================================
+   11. 过滤工具栏
+   ========================================================================== */
+
+.cm-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--godesk-toolbar);
+  padding: 4px 8px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cm-toolbar-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cm-toolbar-divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin-inline: 2px;
+  background: var(--godesk-divider);
+}
+
+.cm-filterbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-search {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: var(--godesk-control-compact);
+  padding-inline: 8px;
+  border: 1px solid var(--godesk-border);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-panel);
+  color: var(--godesk-muted);
+  transition: border-color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-search:hover {
+  border-color: var(--cm-border-control-hover);
+}
+
+.cm-search:focus-within {
+  border-color: var(--godesk-accent);
+  outline: 2px solid var(--godesk-focus);
+  outline-offset: -1px;
+}
+
+.cm-search > :is(svg, .cm-icon) {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.cm-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--godesk-fg);
+  font-size: 0.8125rem;
+  outline: none;
+}
+
+.cm-search input::placeholder {
+  color: var(--godesk-muted);
+  opacity: 1;
+}
+
+.cm-search input:focus-visible {
+  outline: none;
+}
+
+.cm-search-clear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--godesk-muted);
+}
+
+.cm-search-clear:hover {
+  background: var(--godesk-hover);
+  color: var(--godesk-fg);
+}
+
+.cm-filter-chips {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 4px;
+  min-width: 0;
+  padding-block: 1px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.cm-filter-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.cm-filter-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  white-space: nowrap;
+  transition: background-color var(--godesk-duration-feedback) ease-out,
+    color var(--godesk-duration-feedback) ease-out,
+    border-color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-filter-chip:hover {
+  background: var(--godesk-hover);
+  color: var(--godesk-fg);
+}
+
+.cm-filter-chip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--godesk-accent) 38%, transparent);
+  background: var(--godesk-selected);
+  color: var(--godesk-accent);
+  font-weight: 600;
+}
+
+.cm-filter-count {
+  color: var(--godesk-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.cm-filter-chip[aria-pressed="true"] .cm-filter-count {
+  color: inherit;
+}
+
+.cm-batch-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-selected);
+  color: var(--godesk-fg);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.cm-batch-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-batch-bar .cm-btn {
+  min-height: 28px;
+}
+
+/* ==========================================================================
+   12. 紧凑表格
+   ========================================================================== */
+
+.cm-table-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--godesk-surface);
+}
+
+.cm-table {
+  width: 100%;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  --cm-row-height: 36px;
+}
+
+.cm-table caption {
+  padding: 8px 10px;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  text-align: start;
+}
+
+.cm-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+  padding: 0 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+  color: var(--godesk-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.cm-table td {
+  height: var(--cm-row-height);
+  padding: 0 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  color: var(--godesk-fg);
+  vertical-align: middle;
+}
+
+.cm-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.cm-table tbody tr:hover {
+  background: var(--godesk-hover);
+}
+
+/* 选中行整行底色；绝不使用行首竖条 */
+.cm-table tbody tr[data-selected="true"],
+.cm-table tbody tr[aria-selected="true"],
+.cm-table tbody tr.is-selected {
+  background: var(--godesk-selected);
+}
+
+.cm-table tbody tr[data-selected="true"]:hover,
+.cm-table tbody tr[aria-selected="true"]:hover,
+.cm-table tbody tr.is-selected:hover {
+  background: var(--godesk-selected);
+}
+
+.cm-table tbody tr:has(:focus-visible) {
+  outline: 2px solid var(--godesk-focus);
+  outline-offset: -2px;
+}
+
+.cm-table td.cm-mono,
+.cm-table th.cm-mono,
+.cm-table .cm-mono {
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+}
+
+.cm-table :is(th, td).cm-num,
+.cm-table :is(th, td)[data-align="end"] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cm-select-cell {
+  width: 40px;
+  padding-inline: 10px 4px !important;
+}
+
+.cm-actions-cell {
+  width: 48px;
+  padding-inline: 4px 8px !important;
+  text-align: end;
+}
+
+.cm-cell-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cm-cell-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-cell-sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cm-sort:hover {
+  color: var(--godesk-fg);
+}
+
+.cm-sort .cm-sort-icon,
+.cm-sort > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--godesk-muted);
+}
+
+.cm-table th[aria-sort="ascending"],
+.cm-table th[aria-sort="descending"] {
+  color: var(--godesk-fg);
+}
+
+.cm-table th[aria-sort] .cm-sort-icon {
+  color: var(--godesk-accent);
+}
+
+.cm-table-empty {
+  padding: 20px 12px;
+  color: var(--godesk-muted);
+  text-align: center;
+}
+
+/* ==========================================================================
+   13. 概览
+   ========================================================================== */
+
+.cm-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--cm-gap, 12px);
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+}
+
+.cm-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.cm-page-head :is(h1, h2) {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+}
+
+.cm-page-description {
+  margin: 2px 0 0;
+  color: var(--godesk-muted);
+  font-size: 0.8125rem;
+}
+
+.cm-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cm-engine-strip {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.cm-engine-strip > * {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 164px;
+  max-width: 260px;
+  padding: 7px 10px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-surface);
+  color: var(--godesk-fg);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-align: start;
+}
+
+.cm-engine-strip > *:hover {
+  border-color: var(--cm-border-control-hover);
+  background: var(--godesk-raised);
+}
+
+.cm-engine-strip > [aria-pressed="true"],
+.cm-engine-strip > .is-active,
+.cm-engine-strip > [aria-current="true"] {
+  border-color: var(--godesk-accent);
+  background: var(--godesk-selected);
+}
+
+.cm-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  min-width: 0;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-surface);
+  box-shadow: var(--cm-shadow-inset);
+  overflow: hidden;
+}
+
+.cm-summary-strip > * {
+  min-width: 0;
+  padding: 10px 12px;
+  border-inline-start: 1px solid var(--godesk-divider);
+}
+
+.cm-summary-strip > *:first-child {
+  border-inline-start: 0;
+}
+
+.cm-summary-value {
+  display: block;
+  overflow: hidden;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-summary-label {
+  display: block;
+  margin-block-start: 2px;
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-summary-trend {
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-summary-trend.is-up {
+  color: var(--godesk-success);
+}
+
+.cm-summary-trend.is-down {
+  color: var(--godesk-danger);
+}
+
+.cm-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cm-card,
+.cm-overview-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-surface);
+  box-shadow: var(--cm-shadow-inset);
+}
+
+.cm-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-block-end: 8px;
+}
+
+.cm-card-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.cm-card-value {
+  font-size: 1.125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-card-sub {
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.cm-card-body {
+  min-width: 0;
+}
+
+.cm-sparkline {
+  position: relative;
+  min-width: 0;
+}
+
+.cm-sparkline svg {
+  display: block;
+  width: 100%;
+  height: 72px;
+  overflow: visible;
+}
+
+.cm-sparkline-line {
+  fill: none;
+  stroke: var(--godesk-accent);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+
+.cm-sparkline-area {
+  fill: color-mix(in srgb, var(--godesk-accent) 16%, transparent);
+  stroke: none;
+}
+
+.cm-sparkline-grid {
+  fill: none;
+  stroke: var(--godesk-divider);
+  stroke-width: 1;
+}
+
+.cm-sparkline[data-tone="success"] .cm-sparkline-line {
+  stroke: var(--godesk-success);
+}
+
+.cm-sparkline[data-tone="warning"] .cm-sparkline-line {
+  stroke: var(--godesk-warning);
+}
+
+.cm-sparkline[data-tone="danger"] .cm-sparkline-line {
+  stroke: var(--godesk-danger);
+}
+
+.cm-sparkline[data-tone="info"] .cm-sparkline-line {
+  stroke: var(--godesk-info);
+}
+
+.cm-sparkline-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-sparkline-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-disk-bar {
+  display: flex;
+  gap: 2px;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--godesk-pressed);
+  overflow: hidden;
+}
+
+.cm-disk-seg {
+  min-width: 2px;
+  height: 100%;
+  background: var(--godesk-accent);
+}
+
+.cm-disk-seg:first-child {
+  border-start-start-radius: 999px;
+  border-end-start-radius: 999px;
+}
+
+.cm-disk-seg:last-child {
+  border-start-end-radius: 999px;
+  border-end-end-radius: 999px;
+}
+
+.cm-disk-seg:is(.info, [data-tone="info"]) {
+  background: var(--godesk-info);
+}
+
+.cm-disk-seg:is(.success, [data-tone="success"]) {
+  background: var(--godesk-success);
+}
+
+.cm-disk-seg:is(.warning, [data-tone="warning"]) {
+  background: var(--godesk-warning);
+}
+
+.cm-disk-seg:is(.danger, [data-tone="danger"]) {
+  background: var(--godesk-danger);
+}
+
+.cm-disk-seg:is(.neutral, [data-tone="neutral"]) {
+  background: color-mix(in srgb, var(--godesk-muted) 42%, var(--godesk-pressed));
+}
+
+.cm-disk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.cm-disk-legend > li,
+.cm-disk-legend-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cm-disk-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--godesk-accent);
+  transform: translateY(-1px);
+}
+
+.cm-disk-legend .cm-num {
+  color: var(--godesk-fg);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   14. 主从分栏与容器详情
+   ========================================================================== */
+
+.cm-split {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.cm-split-list {
+  display: flex;
+  flex-direction: column;
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--godesk-surface);
+}
+
+.cm-split-detail {
+  display: none;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--godesk-surface);
+}
+
+.cm-split.is-detail-open > .cm-split-detail,
+.cm-split.is-detail-open .cm-split-detail {
+  display: flex;
+}
+
+.cm-split.is-detail-open > .cm-split-list,
+.cm-split.is-detail-open .cm-split-list {
+  display: none;
+}
+
+.cm-split-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  min-height: var(--godesk-control-compact);
+  margin: 8px 10px 0;
+  padding-inline: 6px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-surface);
+  color: var(--godesk-fg);
+  font-size: 0.75rem;
+}
+
+.cm-split-back:hover {
+  background: var(--godesk-hover);
+}
+
+.cm-detail-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-detail-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cm-detail-title {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.cm-detail-title:is(.cm-mono, .cm-detail-name) {
+  font-family: var(--godesk-font-mono);
+}
+
+.cm-detail-sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cm-detail-actions .cm-btn {
+  min-height: var(--godesk-control-compact);
+}
+
+.cm-detail-body {
+  display: grid;
+  flex: 1 1 auto;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.cm-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 8px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.cm-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.cm-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--godesk-control);
+  padding: 0 10px;
+  border: 0;
+  border-block-end: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--godesk-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  white-space: nowrap;
+}
+
+.cm-tabs-compact .cm-tab {
+  min-height: var(--godesk-control-compact);
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 0.78125rem;
+}
+
+.cm-tab:hover {
+  color: var(--godesk-fg);
+}
+
+.cm-tab[aria-selected="true"] {
+  border-block-end-color: var(--godesk-accent);
+  color: var(--godesk-fg);
+  font-weight: 600;
+}
+
+.cm-tab-count {
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-meta-grid {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-surface);
+  overflow: hidden;
+}
+
+.cm-meta-grid > :is(div, .cm-meta-item) {
+  display: grid;
+  grid-template-columns: minmax(76px, 30%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-block-start: 1px solid var(--godesk-divider);
+}
+
+.cm-meta-grid > :is(div, .cm-meta-item):first-child {
+  border-block-start: 0;
+}
+
+.cm-meta-grid :is(dt, .cm-meta-label) {
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
+
+.cm-meta-grid :is(dd, .cm-meta-value) {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.cm-meta-grid .cm-mono {
+  font-family: var(--godesk-font-mono);
+}
+
+.cm-env-list {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-surface);
+  overflow: hidden;
+}
+
+.cm-env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-block-start: 1px solid var(--godesk-divider);
+}
+
+.cm-env-row:first-child {
+  border-block-start: 0;
+}
+
+.cm-env-key {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--godesk-fg);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+}
+
+.cm-env-value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-env-row.is-sensitive .cm-env-value,
+.cm-env-value.is-masked {
+  letter-spacing: 0.08em;
+}
+
+.cm-log-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-log-toolbar .cm-search {
+  flex: 1 1 160px;
+}
+
+.cm-log-meta {
+  margin: 0;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-log-view {
+  flex: 1 1 auto;
+  min-height: 120px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--cm-code-bg);
+  color: var(--godesk-fg);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.1875rem;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  font-variant-ligatures: none;
+}
+
+.cm-log-view[data-wrap="false"],
+.cm-log-view.is-nowrap {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.cm-log-line {
+  display: block;
+  min-width: 0;
+}
+
+.cm-log-line:hover {
+  background: color-mix(in srgb, var(--godesk-fg) 5%, transparent);
+}
+
+.cm-log-time {
+  color: var(--godesk-muted);
+}
+
+.cm-log-level {
+  font-weight: 600;
+}
+
+.cm-log-level:is([data-level="error"], .error) {
+  color: var(--godesk-danger);
+}
+
+.cm-log-level:is([data-level="warn"], [data-level="warning"], .warning) {
+  color: var(--godesk-warning);
+}
+
+.cm-log-level:is([data-level="info"], .info) {
+  color: var(--godesk-info);
+}
+
+.cm-log-level:is([data-level="success"], .success) {
+  color: var(--godesk-success);
+}
+
+.cm-log-view mark {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--godesk-accent) 24%, transparent);
+  color: inherit;
+}
+
+.cm-terminal {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--cm-code-bg);
+  overflow: hidden;
+}
+
+.cm-terminal-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--godesk-control-compact);
+  padding: 3px 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--cm-code-gutter);
+}
+
+.cm-terminal-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-terminal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 10px;
+  color: var(--godesk-fg);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.1875rem;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cm-terminal-line {
+  display: block;
+}
+
+.cm-terminal-prompt {
+  color: var(--godesk-accent);
+  user-select: none;
+}
+
+.cm-terminal-exit {
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-terminal-exit[data-exit="0"] {
+  color: var(--godesk-success);
+}
+
+.cm-terminal-input {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-block-start: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-terminal-input :is(input, textarea) {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--godesk-fg);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  resize: none;
+  outline: none;
+}
+
+/* ==========================================================================
+   15. Compose 主从工作台
+   ========================================================================== */
+
+.cm-compose-layout {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.cm-compose-sidebar {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-subtle);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.cm-compose-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--godesk-surface);
+}
+
+.cm-compose-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--godesk-control-compact);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--godesk-radius-control);
+  background: transparent;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.cm-compose-item:hover {
+  background: var(--godesk-hover);
+  color: var(--godesk-fg);
+}
+
+.cm-compose-item[aria-selected="true"],
+.cm-compose-item.is-active {
+  background: var(--godesk-selected);
+  color: var(--godesk-fg);
+  font-weight: 600;
+}
+
+.cm-service-strip {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-service-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: 999px;
+  background: var(--godesk-subtle);
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+
+.cm-service-chip[aria-pressed="true"],
+.cm-service-chip.is-active {
+  border-color: var(--godesk-accent);
+  background: var(--godesk-selected);
+  color: var(--godesk-accent);
+  font-weight: 600;
+}
+
+.cm-code-editor {
+  position: relative;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 160px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--cm-code-bg);
+  overflow: hidden;
+}
+
+.cm-code-editor:focus-within {
+  border-color: var(--godesk-accent);
+  outline: 2px solid var(--godesk-focus);
+  outline-offset: -1px;
+}
+
+.cm-code-gutter {
+  min-width: 44px;
+  max-width: 96px;
+  padding: 8px 8px 8px 10px;
+  border-inline-end: 1px solid var(--godesk-divider);
+  background: var(--cm-code-gutter);
+  color: var(--godesk-muted);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: pre;
+  overflow: hidden;
+  user-select: none;
+}
+
+.cm-code-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  max-height: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--godesk-fg);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  overscroll-behavior: contain;
+  resize: none;
+  outline: none;
+  caret-color: var(--godesk-accent);
+}
+
+textarea.cm-code-input {
+  display: block;
+}
+
+.cm-code-input:focus-visible {
+  outline: none;
+}
+
+.cm-diagnostics {
+  flex: none;
+  max-height: 152px;
+  margin: 0;
+  padding: 6px 10px;
+  border-block-start: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.cm-diagnostics:empty {
+  display: none;
+}
+
+.cm-diagnostic {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 3px;
+  color: var(--godesk-fg);
+}
+
+.cm-diagnostic-line {
+  flex: none;
+  min-width: 3.5em;
+  color: var(--godesk-muted);
+  font-family: var(--godesk-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-diagnostic-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cm-diagnostic:is([data-tone="danger"], .error) .cm-diagnostic-message,
+.cm-diagnostic:is([data-tone="danger"], .error) .cm-diagnostic-line {
+  color: var(--godesk-danger);
+}
+
+.cm-diagnostic:is([data-tone="warning"], .warning) .cm-diagnostic-message,
+.cm-diagnostic:is([data-tone="warning"], .warning) .cm-diagnostic-line {
+  color: var(--godesk-warning);
+}
+
+.cm-diagnostic:is([data-tone="success"], .success) .cm-diagnostic-message {
+  color: var(--godesk-success);
+}
+
+.cm-console {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 120px;
+  max-height: 45%;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--cm-console-bg);
+  overflow: hidden;
+}
+
+.cm-console-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--godesk-control-compact);
+  padding: 3px 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  background: var(--cm-code-gutter);
+  font-size: 0.75rem;
+}
+
+.cm-console-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--godesk-muted);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-console-header .cm-btn {
+  min-height: 24px;
+}
+
+.cm-console-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 10px;
+  color: var(--godesk-fg);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.1875rem;
+  white-space: pre-wrap;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.cm-console-line {
+  display: block;
+}
+
+.cm-console-line:is([data-level="error"], .error) {
+  color: var(--godesk-danger);
+}
+
+.cm-console-line:is([data-level="warn"], [data-level="warning"], .warning) {
+  color: var(--godesk-warning);
+}
+
+.cm-console-line:is([data-level="success"], .success) {
+  color: var(--godesk-success);
+}
+
+.cm-console-line:is([data-level="muted"], .muted) {
+  color: var(--godesk-muted);
+}
+
+/* ==========================================================================
+   16. 浮层菜单 / 原生弹窗
+   ========================================================================== */
+
+.cm-menu-popover {
+  position: fixed;
+  z-index: 60;
+  min-width: 184px;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 4px;
+  border: 1px solid var(--godesk-border);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-raised);
+  color: var(--godesk-fg);
+  box-shadow: var(--godesk-shadow-overlay);
+  font: 400 0.8125rem/1.125rem var(--godesk-font-ui);
+  animation: cm-popover-in var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--godesk-control-compact);
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--godesk-radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.cm-menu-item:hover {
+  background: var(--godesk-hover);
+  text-decoration: none;
+}
+
+.cm-menu-item:focus-visible {
+  outline: 2px solid var(--godesk-focus);
+  outline-offset: -2px;
+}
+
+.cm-menu-item :is(svg, .cm-icon) {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--godesk-muted);
+}
+
+.cm-menu-item .cm-menu-label,
+.cm-menu-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-menu-item:is(.danger, .cm-menu-item-danger, [data-danger="true"]) {
+  color: var(--godesk-danger);
+}
+
+.cm-menu-item:is(.danger, .cm-menu-item-danger, [data-danger="true"]) :is(svg, .cm-icon) {
+  color: var(--godesk-danger);
+}
+
+.cm-menu-item:is(.danger, .cm-menu-item-danger, [data-danger="true"]):hover {
+  background: var(--cm-tint-danger);
+}
+
+.cm-menu-item[aria-disabled="true"],
+.cm-menu-item:disabled {
+  background: transparent;
+  color: var(--godesk-disabled);
+  cursor: not-allowed;
+}
+
+.cm-menu-item[aria-disabled="true"] :is(svg, .cm-icon),
+.cm-menu-item:disabled :is(svg, .cm-icon) {
+  color: var(--godesk-disabled);
+}
+
+.cm-menu-divider {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--godesk-divider);
+}
+
+.cm-menu-label {
+  padding: 4px 8px;
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+.cm-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(720px, calc(100vh - 32px));
+  max-height: min(720px, calc(100dvh - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--godesk-window-border);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-raised);
+  color: var(--godesk-fg);
+  box-shadow: var(--godesk-shadow-window-active);
+  font: 400 0.875rem/1.25rem var(--godesk-font-ui);
+  overflow: hidden;
+}
+
+.cm-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.cm-dialog:not([open]) {
+  display: none;
+}
+
+.cm-dialog::backdrop {
+  background: var(--godesk-scrim);
+  backdrop-filter: blur(2px);
+}
+
+.cm-dialog-wide {
+  width: min(880px, calc(100vw - 32px));
+}
+
+.cm-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 16px 8px;
+  min-width: 0;
+}
+
+.cm-dialog-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cm-dialog-title {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.cm-dialog-subtitle {
+  margin: 0;
+  color: var(--godesk-muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+}
+
+.cm-dialog-close {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.cm-dialog-body {
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 16px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.cm-dialog-body > :first-child {
+  margin-block-start: 0;
+}
+
+.cm-dialog-body > :last-child {
+  margin-block-end: 0;
+}
+
+.cm-dialog-message {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cm-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-block-start: 1px solid var(--godesk-divider);
+  background: var(--godesk-surface);
+}
+
+.cm-dialog-footer:empty {
+  display: none;
+}
+
+/* ==========================================================================
+   17. Diff 视图
+   ========================================================================== */
+
+.cm-diff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--cm-code-bg);
+  overflow: hidden;
+}
+
+.cm-diff-toolbar,
+.cm-diff-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--godesk-divider);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.cm-diff-stats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-diff-added,
+.cm-diff-stat-added {
+  color: var(--godesk-success);
+}
+
+.cm-diff-removed,
+.cm-diff-stat-removed {
+  color: var(--godesk-danger);
+}
+
+.cm-diff-view,
+.cm-diff-body {
+  max-height: min(60vh, 520px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.1875rem;
+}
+
+.cm-diff-line,
+.cm-diff-add,
+.cm-diff-del,
+.cm-diff-same {
+  display: grid;
+  grid-template-columns: 3.5em 3.5em minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cm-diff-gutter {
+  padding-inline: 6px;
+  background: color-mix(in srgb, var(--godesk-panel) 55%, transparent);
+  color: var(--godesk-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  user-select: none;
+}
+
+.cm-diff-marker {
+  padding-inline: 6px;
+  color: var(--godesk-muted);
+  text-align: center;
+  user-select: none;
+}
+
+.cm-diff-text {
+  min-width: 0;
+  margin: 0;
+  padding: 0 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cm-diff-line:is(.add, .is-add),
+.cm-diff-add {
+  background: color-mix(in srgb, var(--godesk-success) 13%, transparent);
+}
+
+.cm-diff-line:is(.del, .is-del),
+.cm-diff-del {
+  background: color-mix(in srgb, var(--godesk-danger) 13%, transparent);
+}
+
+.cm-diff-line:is(.add, .is-add) .cm-diff-marker,
+.cm-diff-marker:is(.add, .is-add),
+.cm-diff-add .cm-diff-marker {
+  color: var(--godesk-success);
+}
+
+.cm-diff-line:is(.del, .is-del) .cm-diff-marker,
+.cm-diff-marker:is(.del, .is-del),
+.cm-diff-del .cm-diff-marker {
+  color: var(--godesk-danger);
+}
+
+/* ==========================================================================
+   18. 表单字段
+   ========================================================================== */
+
+.cm-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cm-field > label,
+.cm-field-label {
+  color: var(--godesk-fg);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+}
+
+.cm-field-required {
+  color: var(--godesk-danger);
+}
+
+.cm-control {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--godesk-control);
+  padding: 0 10px;
+  border: 1px solid var(--cm-border-control);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-surface);
+  color: var(--godesk-fg);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  transition: border-color var(--godesk-duration-feedback) ease-out,
+    background-color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-control:hover {
+  border-color: var(--cm-border-control-hover);
+}
+
+.cm-control:focus,
+.cm-control:focus-visible {
+  border-color: var(--godesk-accent);
+  outline: 2px solid var(--godesk-focus);
+  outline-offset: -1px;
+}
+
+.cm-control::placeholder {
+  color: var(--godesk-muted);
+  opacity: 1;
+}
+
+.cm-control:disabled,
+.cm-control[aria-disabled="true"] {
+  border-color: var(--godesk-divider);
+  background: var(--godesk-subtle);
+  color: var(--godesk-disabled);
+  cursor: not-allowed;
+}
+
+textarea.cm-control {
+  min-height: 96px;
+  padding: 8px 10px;
+  line-height: 1.25rem;
+  resize: vertical;
+}
+
+.cm-field-error {
+  margin: 0;
+  color: var(--godesk-danger);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
+
+.cm-field-hint {
+  margin: 0;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
+
+/* --------------------------------------------------------------------------
+   Help affordance — label rows reuse the space they already occupy, so hints
+   stop costing a full line under every control.
+   -------------------------------------------------------------------------- */
+
+.cm-field-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cm-field-heading > .cm-field-label {
+  min-width: 0;
+}
+
+.cm-heading-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cm-heading-with-help > :is(h1, h2, h3) {
+  min-width: 0;
+}
+
+.cm-help {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.cm-help-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--godesk-muted);
+  cursor: help;
+  transition: color var(--godesk-duration-feedback) ease-out,
+    background-color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-help-trigger:hover,
+.cm-help-trigger:focus-visible {
+  background: var(--godesk-hover);
+  color: var(--godesk-accent);
+}
+
+.cm-help-trigger:focus-visible {
+  outline: 2px solid var(--godesk-focus);
+  outline-offset: 2px;
+}
+
+.cm-help-tip {
+  position: fixed;
+  z-index: 2200;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--godesk-border);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-raised);
+  color: var(--godesk-fg);
+  box-shadow: var(--godesk-shadow-overlay);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  font-weight: 400;
+  pointer-events: none;
+  white-space: pre-wrap;
+}
+
+@media (any-pointer: coarse) {
+  .cm-help-trigger {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (forced-colors: active) {
+  .cm-help-tip {
+    border-color: CanvasText;
+  }
+}
+
+.cm-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.cm-field-grid > .is-wide {
+  grid-column: 1 / -1;
+}
+
+.cm-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--godesk-control-compact);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+
+.cm-check input[type="checkbox"],
+.cm-check input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--godesk-accent);
+}
+
+.cm-check:has(input:disabled) {
+  color: var(--godesk-disabled);
+  cursor: not-allowed;
+}
+
+.cm-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--godesk-control-compact);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--godesk-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.cm-switch-track {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--godesk-pressed);
+  transition: background-color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-switch-thumb {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--godesk-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--godesk-fg) 32%, transparent);
+  transition: translate var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-switch[aria-checked="true"] .cm-switch-track,
+.cm-switch:has(input:checked) .cm-switch-track {
+  background: var(--godesk-accent);
+}
+
+.cm-switch[aria-checked="true"] .cm-switch-thumb,
+.cm-switch:has(input:checked) .cm-switch-thumb {
+  translate: 18px 0;
+}
+
+.cm-switch[aria-disabled="true"],
+.cm-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   19. 状态页 / 空态 / 加载 / 反馈
+   ========================================================================== */
+
+.cm-state {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  padding: 40px 20px;
+  color: var(--godesk-muted);
+  text-align: center;
+}
+
+.cm-state-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--godesk-selected);
+  color: var(--godesk-accent);
+}
+
+.cm-state-icon :is(svg, .cm-icon) {
+  width: 22px;
+  height: 22px;
+}
+
+.cm-state-icon:is([data-tone="danger"], .danger) {
+  background: var(--cm-tint-danger);
+  color: var(--godesk-danger);
+}
+
+.cm-state-icon:is([data-tone="warning"], .warning) {
+  background: var(--cm-tint-warning);
+  color: var(--godesk-warning);
+}
+
+.cm-state-icon:is([data-tone="success"], .success) {
+  background: var(--cm-tint-success);
+  color: var(--godesk-success);
+}
+
+.cm-state :is(h2, h3, .cm-state-title) {
+  margin: 0;
+  color: var(--godesk-fg);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.cm-state :is(p, .cm-state-message) {
+  max-width: 46ch;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+
+.cm-state-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-subtle);
+  color: var(--godesk-fg);
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  text-align: start;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+.cm-state-cmd .cm-btn {
+  flex: none;
+}
+
+.cm-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-block-start: 2px;
+}
+
+.cm-empty {
+  padding: 28px 16px;
+  color: var(--godesk-muted);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.cm-empty :is(h3, .cm-empty-title) {
+  margin: 0 0 4px;
+  color: var(--godesk-fg);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.cm-empty :is(p, .cm-empty-body) {
+  margin: 0 auto;
+  max-width: 44ch;
+}
+
+.cm-loading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  color: var(--godesk-muted);
+  font-size: 0.8125rem;
+}
+
+.cm-spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid color-mix(in srgb, var(--godesk-muted) 42%, transparent);
+  border-block-start-color: var(--godesk-accent);
+  border-radius: 50%;
+  animation: cm-spin 0.8s linear infinite;
+}
+
+.cm-feedback {
+  --cm-feedback-tone: var(--godesk-info);
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--cm-feedback-tone) 32%, var(--godesk-divider));
+  border-radius: var(--godesk-radius-control);
+  background: color-mix(in srgb, var(--cm-feedback-tone) 9%, var(--godesk-surface));
+  color: var(--godesk-fg);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+
+.cm-feedback:is([data-tone="success"], .success) {
+  --cm-feedback-tone: var(--godesk-success);
+}
+
+.cm-feedback:is([data-tone="warning"], .warning) {
+  --cm-feedback-tone: var(--godesk-warning);
+}
+
+.cm-feedback:is([data-tone="danger"], .danger, .error) {
+  --cm-feedback-tone: var(--godesk-danger);
+}
+
+.cm-feedback:is([data-tone="info"], .info) {
+  --cm-feedback-tone: var(--godesk-info);
+}
+
+.cm-feedback-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.cm-feedback-title :is(svg, .cm-icon) {
+  flex: none;
+  color: var(--cm-feedback-tone);
+}
+
+.cm-feedback-details {
+  margin: 0;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cm-feedback-command {
+  font-family: var(--godesk-font-mono);
+  font-size: 0.75rem;
+}
+
+.cm-feedback-action {
+  justify-self: start;
+  margin-block-start: 4px;
+}
+
+/* ==========================================================================
+   20. 进度条 / 层列表 / Toast
+   ========================================================================== */
+
+.cm-progress {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--godesk-pressed);
+  overflow: hidden;
+}
+
+.cm-progress-bar,
+.cm-progress-fill,
+.cm-progress > span:only-child,
+.cm-progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--godesk-accent);
+  transition: width var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-progress:is([data-tone="success"], .success) :is(.cm-progress-bar, .cm-progress-fill),
+.cm-progress:is([data-tone="success"], .success) > span:only-child {
+  background: var(--godesk-success);
+}
+
+.cm-progress:is([data-tone="danger"], .danger) :is(.cm-progress-bar, .cm-progress-fill),
+.cm-progress:is([data-tone="danger"], .danger) > span:only-child {
+  background: var(--godesk-danger);
+}
+
+.cm-progress:is([data-tone="warning"], .warning) :is(.cm-progress-bar, .cm-progress-fill),
+.cm-progress:is([data-tone="warning"], .warning) > span:only-child {
+  background: var(--godesk-warning);
+}
+
+progress.cm-progress {
+  appearance: none;
+  border: 0;
+}
+
+progress.cm-progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--godesk-pressed);
+}
+
+progress.cm-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--godesk-accent);
+}
+
+progress.cm-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--godesk-accent);
+}
+
+.cm-progress-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 28%) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-block: 4px;
+}
+
+.cm-progress-label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-progress-value {
+  color: var(--godesk-muted);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-layer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 32%) max-content;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 5px 0;
+  border-block-start: 1px solid var(--godesk-divider);
+  font-size: 0.75rem;
+}
+
+.cm-layer-row:first-child {
+  border-block-start: 0;
+}
+
+.cm-layer-name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--godesk-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-layer-size,
+.cm-layer-meta {
+  color: var(--godesk-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.cm-toasts {
+  position: fixed;
+  z-index: 70;
+  inset-inline-end: 16px;
+  inset-block-end: calc(var(--cm-statusbar) + 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(380px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.cm-toast {
+  --cm-toast-tone: var(--godesk-info);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--godesk-border);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-raised);
+  color: var(--godesk-fg);
+  box-shadow: var(--godesk-shadow-overlay);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  pointer-events: auto;
+  animation: cm-toast-in var(--godesk-duration-overlay) ease-out;
+}
+
+.cm-toast:is([data-tone="success"], .success) {
+  --cm-toast-tone: var(--godesk-success);
+}
+
+.cm-toast:is([data-tone="warning"], .warning) {
+  --cm-toast-tone: var(--godesk-warning);
+}
+
+.cm-toast:is([data-tone="danger"], .danger, .error) {
+  --cm-toast-tone: var(--godesk-danger);
+}
+
+.cm-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--cm-toast-tone);
+}
+
+.cm-toast-title {
+  font-weight: 600;
+}
+
+.cm-toast-message {
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.cm-toast-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+/* ==========================================================================
+   21. 设置页
+   ========================================================================== */
+
+.cm-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+}
+
+.cm-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--godesk-divider);
+}
+
+.cm-settings-row:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.cm-settings-label {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cm-settings-name {
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.cm-settings-hint {
+  max-width: 52ch;
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  overflow-wrap: anywhere;
+}
+
+.cm-settings-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cm-accent-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cm-accent-dot {
+  --cm-swatch: var(--godesk-accent);
+  position: relative;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--godesk-border);
+  border-radius: 50%;
+  background: var(--cm-swatch);
+  transition: box-shadow var(--godesk-duration-feedback) ease-out,
+    border-color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-accent-dot[data-accent="blue"] {
+  --cm-swatch: var(--cm-palette-blue);
+}
+
+.cm-accent-dot[data-accent="iris"] {
+  --cm-swatch: var(--cm-palette-iris);
+}
+
+.cm-accent-dot[data-accent="teal"] {
+  --cm-swatch: var(--cm-palette-teal);
+}
+
+.cm-accent-dot[data-accent="amber"] {
+  --cm-swatch: var(--cm-palette-amber);
+}
+
+.cm-accent-dot[data-accent="rose"] {
+  --cm-swatch: var(--cm-palette-rose);
+}
+
+.cm-accent-dot:hover {
+  border-color: var(--godesk-fg);
+}
+
+.cm-accent-dot[aria-pressed="true"],
+.cm-accent-dot.is-active {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--godesk-surface), 0 0 0 4px var(--godesk-accent);
+}
+
+.cm-scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.cm-scenario {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-control);
+  background: var(--godesk-surface);
+  color: var(--godesk-fg);
+  font: inherit;
+  text-align: start;
+}
+
+.cm-scenario:hover {
+  border-color: var(--cm-border-control-hover);
+  background: var(--godesk-raised);
+}
+
+.cm-scenario[aria-pressed="true"],
+.cm-scenario.is-active {
+  border-color: var(--godesk-accent);
+  background: var(--godesk-selected);
+}
+
+.cm-scenario-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.cm-scenario-desc {
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
+
+/* ==========================================================================
+   22. 通用语义工具类与区块
+   ========================================================================== */
+
+.cm-mono {
+  font-family: var(--godesk-font-mono);
+}
+
+.cm-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-muted {
+  color: var(--godesk-muted);
+}
+
+.cm-caption {
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.cm-truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cm-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+
+.cm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cm-stack {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cm-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cm-section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--cm-border-soft);
+  border-radius: var(--godesk-radius-overlay);
+  background: var(--godesk-surface);
+  overflow: hidden;
+}
+
+.cm-section.is-flush,
+.cm-section.flush {
+  border: 0;
+  border-radius: 0;
+}
+
+.cm-section-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--godesk-divider);
+}
+
+.cm-section-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+}
+
+.cm-section-subtitle {
+  color: var(--godesk-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.cm-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+.cm-section-body {
+  min-width: 0;
+  padding: 12px;
+}
+
+.cm-section.is-compact .cm-section-body,
+.cm-section.compact .cm-section-body {
+  padding: 8px 12px;
+}
+
+/* ==========================================================================
+   23. 容器查询：三档响应
+   ========================================================================== */
+
+/* 600 – 959：紧凑侧栏 */
+@container app (min-width: 600px) {
+  .cm-shell {
+    --cm-nav-width: 176px;
+  }
+
+  .cm-sidebar {
+    position: relative;
+    inset: auto;
+    width: var(--cm-nav-width);
+    min-width: var(--cm-nav-width);
+    transform: none;
+    box-shadow: none;
+  }
+
+  .cm-nav-toggle,
+  .cm-sidebar-toggle,
+  .cm-sidebar-scrim {
+    display: none;
+  }
+
+  .cm-topbar {
+    padding-inline: 10px;
+  }
+
+  .cm-statusbar {
+    gap: 12px;
+    padding-inline: 12px;
+  }
+
+  .cm-page {
+    padding: 14px;
+  }
+
+  .cm-settings-grid {
+    padding: 14px;
+  }
+
+  .cm-split-back {
+    display: inline-flex;
+  }
+
+  .cm-compose-layout {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: var(--cm-nav-width) minmax(0, 1fr);
+  }
+
+  .cm-compose-sidebar {
+    flex-direction: column;
+    padding: 8px 6px;
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--godesk-divider);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .cm-compose-item {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .cm-shell:not(:has(> .cm-workspace)) {
+    grid-template-columns: var(--cm-nav-width) minmax(0, 1fr);
+    grid-template-areas:
+      "nav topbar"
+      "nav main"
+      "nav status";
+  }
+
+  .cm-shell:not(:has(> .cm-workspace)) > .cm-sidebar {
+    grid-area: nav;
+  }
+
+  .cm-shell:not(:has(> .cm-workspace)) > .cm-topbar {
+    grid-area: topbar;
+  }
+
+  .cm-shell:not(:has(> .cm-workspace)) > .cm-main {
+    grid-area: main;
+  }
+
+  .cm-shell:not(:has(> .cm-workspace)) > .cm-statusbar {
+    grid-area: status;
+  }
+
+  .cm-hide-sm {
+    display: none;
+  }
+}
+
+/* ≥ 960：固定侧栏 + 非模态右侧分栏 */
+@container app (min-width: 960px) {
+  .cm-shell {
+    --cm-nav-width: 196px;
+  }
+
+  .cm-nav-link {
+    min-height: 36px;
+  }
+
+  .cm-nav-group-label {
+    padding-inline: 10px;
+  }
+
+  .cm-topbar {
+    padding-inline: 12px;
+  }
+
+  .cm-page {
+    gap: 14px;
+    padding: 16px;
+  }
+
+  .cm-summary-strip > * {
+    padding: 12px 16px;
+  }
+
+  .cm-settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .cm-settings-grid > .is-wide,
+  .cm-settings-grid > .cm-card.is-wide {
+    grid-column: 1 / -1;
+  }
+
+  .cm-overview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cm-overview-card.is-wide,
+  .cm-card.is-wide {
+    grid-column: 1 / -1;
+  }
+
+  /* 宽窗并排：列表 + 非模态详情 */
+  .cm-split.is-detail-open {
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 38cqi, 440px);
+  }
+
+  .cm-split.is-detail-open > .cm-split-list,
+  .cm-split.is-detail-open .cm-split-list {
+    display: flex;
+    grid-area: 1 / 1;
+  }
+
+  .cm-split.is-detail-open > .cm-split-detail,
+  .cm-split.is-detail-open .cm-split-detail {
+    display: flex;
+    grid-area: 1 / 2;
+    border-inline-start: 1px solid var(--godesk-divider);
+  }
+
+  /* 全宽详情 */
+  .cm-split.is-detail-open.is-detail-expanded {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cm-split.is-detail-open.is-detail-expanded > .cm-split-list,
+  .cm-split.is-detail-open.is-detail-expanded .cm-split-list {
+    display: none;
+  }
+
+  .cm-split.is-detail-open.is-detail-expanded > .cm-split-detail,
+  .cm-split.is-detail-open.is-detail-expanded .cm-split-detail {
+    grid-area: 1 / 1;
+    border-inline-start: 0;
+  }
+
+  .cm-split-back {
+    display: none;
+  }
+
+  .cm-detail-header {
+    padding: 12px 16px;
+  }
+
+  .cm-detail-body {
+    padding: 14px 16px 16px;
+  }
+
+  .cm-compose-layout {
+    grid-template-columns: 216px minmax(0, 1fr);
+  }
+
+  .cm-compose-sidebar {
+    padding: 10px 8px;
+  }
+
+  .cm-hide-md {
+    display: none;
+  }
+}
+
+@container app (max-width: 599px) {
+  .cm-col-hide-sm {
+    display: none;
+  }
+
+  .cm-hide-sm {
+    display: none;
+  }
+}
+
+@container app (max-width: 959px) {
+  .cm-col-hide-md {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   24. 无障碍媒体查询
+   ========================================================================== */
+
+@media (any-pointer: coarse) {
+  .cm-btn {
+    min-height: var(--godesk-control-touch);
+  }
+
+  .cm-btn:is(.compact, .cm-btn-compact, [data-size="compact"]) {
+    min-height: var(--godesk-control-touch);
+  }
+
+  .cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]),
+  .cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]):is(.compact, [data-size="compact"]) {
+    width: var(--godesk-control-touch);
+    min-width: var(--godesk-control-touch);
+  }
+
+  .cm-nav-link,
+  .cm-nav-count,
+  .cm-menu-item,
+  .cm-tab,
+  .cm-filter-chip,
+  .cm-compose-item,
+  .cm-engine-pill,
+  .cm-service-chip,
+  .cm-control,
+  .cm-check,
+  .cm-switch,
+  .cm-accent-dot,
+  .cm-split-back,
+  .cm-topbar .cm-search {
+    min-height: var(--godesk-control-touch);
+  }
+
+  .cm-accent-dot {
+    width: var(--godesk-control-touch);
+    height: var(--godesk-control-touch);
+  }
+
+  .cm-table {
+    --cm-row-height: var(--godesk-control-touch);
+  }
+
+  .cm-table tbody tr {
+    min-height: var(--godesk-control-touch);
+  }
+
+  .cm-search {
+    min-height: var(--godesk-control-touch);
+  }
+
+  .cm-search input {
+    min-height: 36px;
+  }
+
+  .cm-chip {
+    min-height: 26px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .cm-dot-pulse::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  .cm-sidebar {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root,
+  :root[data-theme="dark"] {
+    --godesk-canvas: Canvas;
+    --godesk-surface: Canvas;
+    --godesk-subtle: Canvas;
+    --godesk-panel: Canvas;
+    --godesk-raised: Canvas;
+    --godesk-shell: Canvas;
+    --godesk-mica-bg: Canvas;
+    --godesk-mica-inactive: Canvas;
+    --godesk-fg: CanvasText;
+    --godesk-muted: CanvasText;
+    --godesk-divider: CanvasText;
+    --godesk-border: CanvasText;
+    --godesk-accent: Highlight;
+    --godesk-accent-hover: Highlight;
+    --godesk-accent-pressed: Highlight;
+    --godesk-on-accent: HighlightText;
+    --godesk-focus: Highlight;
+    --godesk-selected: Highlight;
+    --godesk-acrylic-bg: Canvas;
+    --godesk-acrylic-strong: Canvas;
+    --godesk-acrylic-blur: none;
+    --godesk-acrylic-highlight: transparent;
+  }
+
+  .cm-sidebar {
+    border-inline-end-color: CanvasText;
+  }
+
+  .cm-btn:is(.primary, .cm-btn-primary, [data-variant="primary"]),
+  .cm-btn:is(.danger, .cm-btn-danger, [data-variant="danger"]) {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .cm-nav-link[aria-current="page"],
+  .cm-nav-link.is-active {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .cm-nav-link[aria-current="page"]::before,
+  .cm-nav-link.is-active::before {
+    background: HighlightText;
+  }
+
+  .cm-table tbody tr[data-selected="true"],
+  .cm-table tbody tr[aria-selected="true"],
+  .cm-table tbody tr.is-selected {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .cm-table tbody tr[data-selected="true"] *,
+  .cm-table tbody tr[aria-selected="true"] *,
+  .cm-table tbody tr.is-selected * {
+    color: inherit;
+  }
+
+  .cm-filter-chip[aria-pressed="true"],
+  .cm-tab[aria-selected="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  .cm-dot {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+    background: CanvasText;
+  }
+
+  .cm-progress-bar,
+  .cm-progress-fill,
+  .cm-progress > span:only-child {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .cm-accent-dot {
+    border-color: CanvasText;
+  }
+
+  .cm-dialog,
+  .cm-menu-popover,
+  .cm-card,
+  .cm-section {
+    border-color: CanvasText;
+  }
+
+  .cm-table th {
+    border-block-end-color: CanvasText;
+  }
+
+  .cm-table td {
+    border-block-end-color: CanvasText;
+  }
+
+  .cm-state-cmd {
+    border-color: CanvasText;
+  }
+
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+/* ==========================================================================
+   25. 动效
+   ========================================================================== */
+
+@keyframes cm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cm-dot-pulse {
+  0% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+
+  70% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(2.2);
+  }
+}
+
+@keyframes cm-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cm-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

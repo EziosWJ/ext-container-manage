@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "cn.ezios.container-manage",
+  "name": "容器管理",
+  "version": "0.1.0",
+  "minHostVersion": "0.3.0",
+  "hostApi": { "min": 1, "max": 1 },
+  "entry": {
+    "web": "web/index.html"
+  }
+}
