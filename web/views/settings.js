@@ -2,11 +2,11 @@
  * web/views/settings.js — 设置
  *
  * 即使引擎处于 not_installed / stopped / permission_denied / error，
- * 设置页也必须完整可用：检测、连接诊断、Compose 目录、镜像仓库、外观与原型演示。
+ * 设置页也必须完整可用：检测、连接诊断、Compose 目录、镜像仓库与外观。
  * 所有配置改动都进入草稿，需要显式「保存配置」；离开页面前对未保存修改做确认。
  */
 
-import api, { SCENARIOS } from "../api.js";
+import api from "../api.js";
 import {
   el,
   button,
@@ -34,9 +34,6 @@ import {
 } from "../theme.js";
 import { fmtRelative } from "../format.js";
 
-const CONNECTION_STORAGE_KEY = "cm.connection.v1";
-const COMPOSE_PREFS_STORAGE_KEY = "cm.compose.preferences.v1";
-
 const COMPOSE_TEMPLATES = [
   { value: "blank", label: "空白模板（自己编写 compose.yaml）" },
   { value: "edge-proxy", label: "Web 反向代理（Caddy + TLS）" },
@@ -45,24 +42,6 @@ const COMPOSE_TEMPLATES = [
   { value: "podman-gitea", label: "Podman Gitea 栈" },
   { value: "podman-metrics", label: "Podman 监控（Uptime Kuma）" },
 ];
-
-function readLocal(key, fallback) {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (raw === null) return fallback;
-    return JSON.parse(raw);
-  } catch (error) {
-    return fallback;
-  }
-}
-
-function writeLocal(key, value) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    // 隐私模式等存储不可用时，本次会话仍然生效。
-  }
-}
 
 function engineState(engine) {
   switch (engine.status) {
@@ -95,6 +74,7 @@ export async function mount(root, ctx, route) {
     mode: "local",
     socketPath: "",
     timeoutMs: 15000,
+    useSudo: false,
     logTailDefault: 200,
     composeWorkingDir: "",
     discoverExternal: true,
@@ -125,24 +105,17 @@ export async function mount(root, ctx, route) {
 
   function hydrateDrafts() {
     const context = ctx.engineContext || {};
-    const engineId = context.engineId || "";
-    const saved = readLocal(CONNECTION_STORAGE_KEY, null);
-    const usable = Boolean(saved && saved.engineId === engineId);
 
-    drafts.mode = usable && saved.mode ? saved.mode : (context.mode === "Rootless" ? "rootless" : "local");
-    drafts.socketPath = usable && saved.socketPath ? saved.socketPath : (context.socket || "");
-    drafts.timeoutMs = usable && Number.isFinite(Number(saved.timeoutMs)) ? Number(saved.timeoutMs) : 15000;
-
+    drafts.mode = (settings && settings.connectionMode) || (context.mode === "Rootless" ? "rootless" : "local");
+    drafts.socketPath = settings && settings.socketPath !== undefined ? settings.socketPath : "";
+    drafts.timeoutMs = settings && Number.isFinite(Number(settings.timeoutMs)) ? Number(settings.timeoutMs) : 15000;
+    drafts.useSudo = Boolean(settings && settings.useSudo);
     drafts.logTailDefault = settings ? settings.logTailDefault : 200;
     drafts.composeWorkingDir = settings ? settings.composeWorkingDir : "";
     drafts.defaultEngine = settings ? settings.defaultEngine : "auto";
     drafts.confirmDestructive = settings ? Boolean(settings.confirmDestructive) : true;
-
-    const composePrefs = readLocal(COMPOSE_PREFS_STORAGE_KEY, null) || {};
-    drafts.discoverExternal = composePrefs.discoverExternal === undefined
-      ? true
-      : Boolean(composePrefs.discoverExternal);
-    drafts.composeTemplate = composePrefs.template || "blank";
+    drafts.discoverExternal = settings && settings.discoverExternal !== undefined ? Boolean(settings.discoverExternal) : true;
+    drafts.composeTemplate = (settings && settings.composeTemplate) || "blank";
   }
 
   /* ---------------------------------------------------------------------- */
@@ -456,11 +429,24 @@ export async function mount(root, ctx, route) {
       },
     });
 
+    const sudoField = switchField({
+      label: "使用免密 sudo -n 执行 Docker CLI",
+      checked: drafts.useSudo,
+      hint: "当当前用户不在 docker 组且已配置 NOPASSWD sudoers 时可开启；不会弹窗提示输入密码",
+      onChange: (checked) => {
+        drafts.useSudo = Boolean(checked);
+      },
+    });
+
     connectionResultHost = el("div", { class: "cm-stack", style: { gap: "6px" } });
 
     const testBtn = button("测试连接", { variant: "secondary", compact: true, icon: "plug" });
     testBtn.dataset.cmFocus = "test-connection";
     testBtn.addEventListener("click", () => void testConnection(testBtn));
+
+    const sudoBtn = button("测试 sudo -n", { variant: "secondary", compact: true, icon: "shield" });
+    sudoBtn.dataset.cmFocus = "test-sudo";
+    sudoBtn.addEventListener("click", () => void testSudo(sudoBtn));
 
     const saveBtn = button("保存配置", { variant: "primary", compact: true, icon: "save" });
     saveBtn.dataset.cmFocus = "save-settings";
@@ -468,15 +454,17 @@ export async function mount(root, ctx, route) {
 
     return section({
       title: "连接配置",
-      help: "本地模式使用系统级 Socket（Docker 通常需要 docker 组权限），Rootless 使用用户级 Socket；连接模式、Socket 与超时先保存在本地，待后端接入后下发到引擎连接池。",
+      help: "本地模式使用系统级 Socket（Docker 通常需要 docker 组权限），Rootless 使用用户级 Socket。连接模式、Socket、超时与 sudo 选项保存后写入后端设置，并用于后续 CLI 调用。",
       children: el(
         "div",
         { class: "cm-stack", style: { gap: "10px" } },
         el("div", { class: "cm-field-grid" }, modeField, timeoutField, socketField, logTailField),
+        sudoField,
         el(
           "div",
           { class: "cm-row", style: { gap: "6px", flexWrap: "wrap" } },
           testBtn,
+          sudoBtn,
           saveBtn,
         ),
         connectionResultHost,
@@ -493,6 +481,7 @@ export async function mount(root, ctx, route) {
         socket: drafts.socketPath,
         mode: drafts.mode,
         timeoutMs: drafts.timeoutMs,
+        useSudo: Boolean(drafts.useSudo),
       });
       if (stopped() || !connectionResultHost) return;
       connectionResultHost.replaceChildren(
@@ -506,6 +495,36 @@ export async function mount(root, ctx, route) {
       if (connectionResultHost) {
         connectionResultHost.replaceChildren(
           feedback({ message: error && error.message ? error.message : "测试失败", tone: "danger" }),
+        );
+      }
+    } finally {
+      if (btn.isConnected) buttonBusy(btn, false);
+    }
+  }
+
+  async function testSudo(btn) {
+    if (connectionResultHost) connectionResultHost.replaceChildren();
+    buttonBusy(btn, true, "测试中…");
+    try {
+      const result = await api.testSudo();
+      if (stopped() || !connectionResultHost) return;
+      const ok = Boolean(result && result.ok);
+      connectionResultHost.replaceChildren(
+        feedback({
+          tone: ok ? "success" : "danger",
+          title: ok ? "sudo -n 可用" : "sudo -n 不可用",
+          message: `${(result && result.message) || ""}${result && result.command ? ` · ${result.command}` : ""}`,
+        }),
+      );
+    } catch (error) {
+      if (connectionResultHost) {
+        connectionResultHost.replaceChildren(
+          feedback({
+            tone: "danger",
+            message: error && error.message ? error.message : "测试 sudo -n 失败",
+            details: error && error.details ? error.details : undefined,
+            command: error && error.command ? error.command : undefined,
+          }),
         );
       }
     } finally {
@@ -532,26 +551,22 @@ export async function mount(root, ctx, route) {
     buttonBusy(btn, true, "保存中…");
     try {
       settings = await api.saveSettings({
+        connectionMode: drafts.mode,
+        socketPath: drafts.socketPath,
+        timeoutMs: timeout,
+        useSudo: Boolean(drafts.useSudo),
         composeWorkingDir: drafts.composeWorkingDir,
+        discoverExternal: Boolean(drafts.discoverExternal),
+        composeTemplate: drafts.composeTemplate,
         logTailDefault: Math.trunc(logTail),
         defaultEngine: drafts.defaultEngine,
         confirmDestructive: Boolean(drafts.confirmDestructive),
       });
       if (stopped()) return;
-      writeLocal(CONNECTION_STORAGE_KEY, {
-        engineId: (ctx.engineContext && ctx.engineContext.engineId) || "",
-        mode: drafts.mode,
-        socketPath: drafts.socketPath,
-        timeoutMs: timeout,
-      });
-      writeLocal(COMPOSE_PREFS_STORAGE_KEY, {
-        discoverExternal: Boolean(drafts.discoverExternal),
-        template: drafts.composeTemplate,
-      });
       baselineDrafts = cloneDrafts();
       if (connectionResultHost) {
         connectionResultHost.replaceChildren(
-          feedback({ message: "配置已保存：Compose 目录、日志行数与默认引擎已写入设置。", tone: "success" }),
+          feedback({ message: "配置已保存：连接、Compose 与日志偏好均已写入设置。", tone: "success" }),
         );
       }
       toast("配置已保存", "success");
@@ -595,7 +610,7 @@ export async function mount(root, ctx, route) {
     const discoverField = switchField({
       label: "自动发现外部 Compose 项目",
       checked: drafts.discoverExternal,
-      hint: "扫描工作目录并合并 docker / podman compose ls 结果（后端接入后生效）",
+      hint: "扫描工作目录并合并 docker / podman compose ls 结果",
       onChange: (checked) => {
         drafts.discoverExternal = checked;
       },
@@ -835,7 +850,7 @@ export async function mount(root, ctx, route) {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* 5 · 外观与原型演示                                                     */
+  /* 5 · 外观                                                               */
   /* ---------------------------------------------------------------------- */
 
   function appearanceSection() {
@@ -887,38 +902,11 @@ export async function mount(root, ctx, route) {
       el("div", { class: "cm-settings-control" }, accentList),
     );
 
-    const resetBtn = button("重置 Mock 数据", { variant: "danger-ghost", compact: true, icon: "rotate-cw" });
-    resetBtn.addEventListener("click", () => void resetMock(resetBtn));
-
-    const scenarioHeader = el(
-      "div",
-      { class: "cm-row", style: { gap: "8px", flexWrap: "wrap", marginBlockStart: "4px", justifyContent: "flex-end" } },
-      resetBtn,
-    );
-
-    const currentScenario = ctx.engineContext && ctx.engineContext.scenario;
-    const scenarioGrid = el("div", { class: "cm-scenario-grid" });
-    for (const scenario of SCENARIOS) {
-      const btn = el(
-        "button",
-        {
-          class: "cm-scenario",
-          type: "button",
-          "aria-pressed": scenario.id === currentScenario ? "true" : "false",
-          title: scenario.description,
-        },
-        el("span", { class: "cm-scenario-name" }, scenario.short),
-        el("span", { class: "cm-scenario-desc" }, scenario.label),
-      );
-      btn.addEventListener("click", () => void applyScenario(scenario.id, btn));
-      scenarioGrid.append(btn);
-    }
-
     return section({
-      title: "外观与原型演示",
-      help: "嵌入 GoDesk 时主题与强调色自动跟随宿主外观（data-accent），独立预览时使用本地偏好；演示场景仅作前端原型模拟，不写入真实引擎。",
+      title: "外观",
+      help: "嵌入 GoDesk 时主题与强调色自动跟随宿主外观（data-accent），独立预览时使用本地偏好。",
       className: "is-wide",
-      children: el("div", { class: "cm-stack", style: { gap: "4px" } }, themeRow, accentRow, scenarioHeader, scenarioGrid),
+      children: el("div", { class: "cm-stack", style: { gap: "4px" } }, themeRow, accentRow),
     });
   }
 
@@ -938,45 +926,6 @@ export async function mount(root, ctx, route) {
       const selected = id === appearance.accent;
       dot.classList.toggle("is-active", selected);
       dot.setAttribute("aria-pressed", selected ? "true" : "false");
-    }
-  }
-
-  async function applyScenario(scenarioId, btn) {
-    if (ctx.engineContext && ctx.engineContext.scenario === scenarioId) return;
-    if (isDirty()) {
-      const confirmed = await confirmDialog({
-        title: "切换演示场景？",
-        message: "当前设置页有未保存的修改，切换场景会重新加载数据并丢弃这些编辑。",
-        confirmLabel: "切换场景",
-        danger: true,
-      });
-      if (!confirmed) return;
-    }
-    buttonBusy(btn, true, "切换中…");
-    try {
-      await api.setScenario(scenarioId);
-      toast("已切换演示场景", "success");
-    } catch (error) {
-      toast(error && error.message ? error.message : "切换场景失败", "danger");
-      if (btn.isConnected) buttonBusy(btn, false);
-    }
-  }
-
-  async function resetMock(btn) {
-    const confirmed = await confirmDialog({
-      title: "重置 Mock 数据？",
-      message: "当前场景的容器、Compose 项目、镜像、网络、存储卷与设置都会恢复到初始种子数据。",
-      confirmLabel: "重置数据",
-      danger: true,
-    });
-    if (!confirmed) return;
-    buttonBusy(btn, true, "重置中…");
-    try {
-      await api.resetMockData();
-      toast("Mock 数据已重置", "success");
-    } catch (error) {
-      toast(error && error.message ? error.message : "重置失败", "danger");
-      if (btn.isConnected) buttonBusy(btn, false);
     }
   }
 

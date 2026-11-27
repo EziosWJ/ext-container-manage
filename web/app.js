@@ -11,7 +11,7 @@
  * 返回 { destroy(), beforeLeave?(), focusSearch?() }。
  */
 
-import api, { SCENARIOS, subscribeState } from "./api.js";
+import api, { subscribeState } from "./api.js";
 import { initThemeSync, getAppearance, setThemePreference, subscribeAppearance } from "./theme.js";
 import { el, icon, button, badge, toast, stateView, errorToStateView, helpTip } from "./components.js";
 import * as overviewView from "./views/overview.js";
@@ -167,12 +167,8 @@ function engineStatusText(engine) {
   }
 }
 
-function scenarioById(id) {
-  return SCENARIOS.find((item) => item.id === id) || null;
-}
-
 /* -------------------------------------------------------------------------- */
-/* 弹出菜单（引擎切换 / 演示场景），复用 cm-menu-popover 视觉                    */
+/* 弹出菜单（引擎切换），复用 cm-menu-popover 视觉                              */
 /* -------------------------------------------------------------------------- */
 
 function menuFocusables(pop) {
@@ -618,52 +614,11 @@ function updateStatusLeft() {
   );
 }
 
-function updateScenarioButton() {
-  if (!els.scenarioLabel) return;
-  const scenario = scenarioById(engineContext && engineContext.scenario);
-  els.scenarioLabel.textContent = scenario ? `演示场景 · ${scenario.short}` : "演示场景";
-  els.scenarioBtn.title = scenario ? `${scenario.label}\n${scenario.description}` : "切换演示场景";
-}
-
-function openScenarioMenu(trigger) {
-  const current = engineContext && engineContext.scenario;
-  const items = SCENARIOS.map((scenario) => ({
-    label: scenario.short,
-    description: scenario.label,
-    selected: scenario.id === current,
-    onSelect: () => {
-      void applyScenario(scenario.id);
-    },
-  }));
-  openMenu(trigger, { label: "切换演示场景", items, maxHeight: 340 });
-}
-
-async function applyScenario(scenarioId) {
-  if (engineContext && engineContext.scenario === scenarioId) return;
-  const scenario = scenarioById(scenarioId);
-  try {
-    await api.setScenario(scenarioId);
-    toast(`已切换到「${scenario ? scenario.short : scenarioId}」场景`, "success");
-  } catch (error) {
-    toast(error && error.message ? error.message : "切换场景失败", "danger");
-  }
-}
-
 function buildStatusbar() {
-  const bar = el("footer", { class: "cm-statusbar", "aria-label": "引擎状态与演示控制" });
+  const bar = el("footer", { class: "cm-statusbar", "aria-label": "引擎状态" });
   els.statusLeft = el("div", { class: "cm-row", style: { gap: "10px", minWidth: "0", flex: "0 1 auto" } });
   els.hint = el("span", { class: "cm-statusbar-text cm-truncate", style: { maxWidth: "32ch" }, hidden: true });
   const spacer = el("div", { class: "cm-statusbar-spacer" });
-
-  els.scenarioLabel = el("span", { class: "cm-btn-label cm-truncate", style: { maxWidth: "13rem" } });
-  els.scenarioBtn = el("button", {
-    class: "cm-btn cm-btn-ghost cm-btn-compact",
-    type: "button",
-    "aria-haspopup": "menu",
-    "aria-expanded": "false",
-    onClick: () => openScenarioMenu(els.scenarioBtn),
-  });
-  els.scenarioBtn.append(icon("sparkles", 14), els.scenarioLabel, icon("chevron-down", 13));
 
   els.themeBtn = el("button", {
     class: "cm-btn cm-btn-ghost cm-btn-compact cm-btn-icon",
@@ -674,7 +629,7 @@ function buildStatusbar() {
     },
   });
 
-  bar.append(els.statusLeft, spacer, els.hint, els.scenarioBtn, els.themeBtn);
+  bar.append(els.statusLeft, spacer, els.hint, els.themeBtn);
   return bar;
 }
 
@@ -999,7 +954,6 @@ async function refreshShell() {
   closeMenu(false);
   updateSidebar();
   updateStatusLeft();
-  updateScenarioButton();
   updateThemeButton();
   const route = active.route || parseRoute(currentHash());
   if (KNOWN_ROUTES.has(route.name)) updateTopbarMeta(route);
@@ -1010,7 +964,6 @@ function updateChrome() {
   if (menuWasOpen) closeMenu(false);
   updateSidebar();
   updateStatusLeft();
-  updateScenarioButton();
   updateThemeButton();
 }
 

@@ -1422,7 +1422,7 @@ export function mountContainerDetail(containerEl, options = {}) {
     updateTermChrome();
 
     try {
-      const result = await api.execTerminalCommand(containerId, shellName(), value);
+      const result = await api.execTerminalCommand(containerId, shellName(), value, term.cwd);
       if (state.destroyed) return;
       if (result && result.cleared) {
         term.lines = [];
@@ -1459,7 +1459,7 @@ export function mountContainerDetail(containerEl, options = {}) {
     const term = state.term;
     if (btn) buttonBusy(btn, true, "连接中…");
     try {
-      const result = await api.execTerminalCommand(containerId, shellName(), "pwd");
+      const result = await api.execTerminalCommand(containerId, shellName(), "pwd", term.cwd);
       if (state.destroyed) return;
       term.connected = true;
       if (result && result.cwd) term.cwd = result.cwd;
@@ -1553,7 +1553,7 @@ export function mountContainerDetail(containerEl, options = {}) {
       connectBtn,
       disconnectBtn,
       clearBtn,
-      helpTip("内置模拟命令：help、ls、ps、env、df -h、uname -a 等，均可直接执行。", "终端命令"),
+      helpTip("命令式终端：每次回车在容器内执行单条命令并保留工作目录；非交互式 PTY，不支持 vim/top 等全屏交互程序。", "终端命令"),
       el("span", { class: "cm-spacer" }),
       status,
     );

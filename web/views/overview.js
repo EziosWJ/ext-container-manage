@@ -584,7 +584,7 @@ export async function mount(root, ctx, route) {
     }
   }
 
-  async function load() {
+  async function load(options = {}) {
     const contextError = ctx.engineContext && ctx.engineContext.ready === false
       ? ctx.engineContext.error
       : null;
@@ -593,7 +593,7 @@ export async function mount(root, ctx, route) {
       return;
     }
     try {
-      const overview = await api.getOverview();
+      const overview = await api.getOverview({ refresh: Boolean(options.refresh) });
       if (stopped()) return;
       renderContent(overview);
     } catch (error) {
@@ -605,7 +605,7 @@ export async function mount(root, ctx, route) {
   async function refreshSnapshot(btn) {
     if (btn) buttonBusy(btn, true, "刷新中…");
     try {
-      await load();
+      await load({ refresh: true });
     } finally {
       if (btn && btn.isConnected) buttonBusy(btn, false);
     }
