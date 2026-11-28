@@ -1,83 +1,124 @@
-# 容器管理 · GoDesk 扩展
+<div align="center">
+  <img src="web/icon.svg" width="96" height="96" alt="Container Manager icon">
+  <h1>Container Manager</h1>
+  <p><strong>Docker and Podman, one panel.</strong></p>
+  <p>A GoDesk extension for managing containers, Compose projects, images, networks, and volumes on a single Linux host.</p>
+  <p>
+    <a href="https://github.com/EziosWJ/ext-container-manage/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="Latest release"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+    <a href="manifest.json"><img src="https://img.shields.io/badge/Extension_Host-%3E%3D0.1.0-blue" alt="Extension Host 0.1.0 or newer"></a>
+    <a href="https://github.com/EziosWJ/ext-container-manage"><img src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black" alt="Linux"></a>
+  </p>
+  <p>English · <a href="README.zh-CN.md">简体中文</a></p>
+</div>
 
-面向 GoDesk 桌面的容器运维面板：在一个 100dvh 的应用壳层里统一切换 Docker / Podman 引擎，查看容器、Compose 项目、镜像、网络、存储卷，以及 Podman 专属的 Pods 与 Quadlet。`0.1.0` 是纯前端原型，所有数据由 `web/mock-api.js` 的内存状态机提供，不触碰真实守护进程。
+![Container Manager overview](docs/screenshots/overview.png)
 
-## 预览
+Container Manager is a GoDesk extension for one operator managing Docker or Podman on one Linux host. It detects both engines, exposes only the capabilities the selected engine actually supports, and keeps the same workflow when you switch between them.
 
-在 GoDesk Extension Host 中运行：
+> **Status — v0.1.0.** The extension ships a real Lua backend for engine detection, container lifecycle, overview resources and disk usage, Compose projects, and image pull streaming. REST snapshots and actions are served by `lua/init.lua`; logs, Compose output, and image pulls stream over the host event WebSocket.
+>
+> Podman Pods, Quadlet, and registry write endpoints are still Phase 3 placeholders. Their UI is present and capability-gated, but the corresponding API routes return an empty list or `501 Not Implemented`.
 
-```bash
-# 在 Extension-Host 目录执行（. 指向本扩展根目录）
-Extension-Host/bin/ext run .
+## Features
+
+- **Unified Docker / Podman switching** — Detect installed engines, their versions, sockets, rootless status, and capabilities, then switch the whole panel between Docker and Podman.
+- **Overview** — Engine information, a summary band, resource sparklines, disk usage by images / containers / volumes / build cache, cleanup actions, and containers that need attention. Data is snapshot-based; trends refresh only when you ask.
+- **Containers and detail tabs** — Create, start, stop, restart, pause, remove, and prune containers, including batch actions. The detail view covers info, ports, environment variables, live stats, streamed logs, and an exec terminal.
+- **Compose projects** — Discover managed and external Compose projects, edit `compose.yaml` and `.env` side by side, validate the file, and run up / down / restart with streamed output and unsaved-change protection.
+- **Images** — List, tag, untag, remove, and prune images, plus pull with layer-aware progress streaming.
+- **Networks** — List, inspect, create, remove networks, and disconnect containers from a network.
+- **Volumes** — List, inspect, create, remove, and prune volumes.
+- **Podman Pods and Quadlet** — Sidebar views for Podman pods and systemd Quadlet units, shown only when the selected engine advertises those capabilities. Backend lifecycle operations are planned for Phase 3.
+- **Settings** — Engine detection and switching, connection and sudo checks, Compose workspace directories, registries, and appearance controls.
+- **Responsive layout and host theme sync** — Three-tier layout (fixed sidebar ≥960px, compact 600–959px, drawer below 600px), `Ctrl/Cmd + K` search, and live `data-theme` / `data-accent` synchronization with the GoDesk host.
+
+![Container list and detail workspace](docs/screenshots/containers.png)
+
+## Quick Start
+
+Requirements: Linux, a working `docker` and/or `podman` CLI, and the Extension Host `ext` command.
+
+Run the extension in development mode from this directory:
+
+```sh
+ext dev
 ```
 
-独立预览（无需构建，直接使用 ES Module）：
+`ext` starts at [http://127.0.0.1:5001](http://127.0.0.1:5001) and redirects to the development plugin. Edits under `web/` and `lua/` reload automatically.
 
-```bash
-cd ext-container-manage
+Build a distributable package:
+
+```sh
+ext pkg
+```
+
+The ZIP is written to `dist/` and can be installed through GoDesk's Extensions page.
+
+### UI-only static preview
+
+The shell can be served without a backend to inspect layout and theming:
+
+```sh
 python3 -m http.server 8899
-# 打开 http://127.0.0.1:8899/web/index.html#/overview
+# open http://127.0.0.1:8899/web/index.html#/overview
 ```
 
-独立预览时可用状态栏右侧的「演示场景」下拉切换 8 种原型场景：Docker、Podman、双引擎、空数据、已停止、未安装、权限不足、请求异常；旁边的太阳 / 月亮按钮可快速切换浅色与深色。
+Without the host API the panel shows its connection error state; use `ext dev` for live data and actions.
 
-## 目录
+## Architecture and roadmap
 
-```
-manifest.json          GoDesk 扩展清单（id / 版本 / 入口 web/index.html）
-web/
-  index.html           首帧确定主题，加载 app.js
-  app.js               桌面壳层、Hash 路由、侧栏、状态栏、场景与引擎切换
-  theme.js             同源宿主主题 / 强调色同步，独立预览本地持久化
-  api.js               契约门面：当前全部转发 mock-api
-  mock-api.js          有状态内存数据与 8 种场景
-  components.js        cm-* 组件（表格、指标线、磁盘条、对话框等）
-  format.js / style.css
-  views/
-    overview.js        概览：引擎信息、摘要带、资源监控、磁盘清理、异常容器
-    settings.js        设置：引擎检测、连接、Compose、仓库、外观与场景
-    containers.js      容器列表与容器详情（含 info/ports/env/stats/logs/terminal）
-    compose.js / images.js / networks.js / volumes.js
-    podman.js          Pods 与 Quadlet
-```
+`web/api.js` is the only boundary between the UI and the backend. It derives the extension base path from `window.location`, speaks JSON REST for snapshots and actions, and multiplexes stream chunks (`stream:chunk`, `stream:end`) and state changes (`state:changed`) over `${EXT_BASE}/events`.
 
-## 壳层与交互约定
-
-- **路由**：`#/overview`、`#/containers`、`#/containers/:id`、`#/containers/:id/:tab`、`#/compose`、`#/compose/:name`、`#/images`、`#/networks`、`#/volumes`、`#/pods`、`#/quadlet`、`#/settings`，可附带 `?status=`、`?action=` 等查询参数。
-- **动态能力**：侧栏的 Pods / Quadlet 分组只在该引擎 `capabilities.pods` / `capabilities.quadlet` 为真时出现；若停留在不支持该能力的页面时切走引擎，会自动回到概览并提示。
-- **三档布局**：≥960px 固定侧栏；600–959px 收紧导航；<600px 侧栏变为抽屉，支持 `Escape`、点击遮罩或选中导航后关闭并归还焦点。
-- **键盘**：`Ctrl/Cmd + K` 聚焦当前视图的搜索入口（概览聚焦动作按钮）；对话框打开时不拦截。
-- **性能**：视图挂载统一走 `AbortController`，切换路由会销毁旧视图并取消过期渲染；概览的指标与磁盘数据只读取当前快照，刷新必须显式点「刷新快照 / 刷新采样」，没有自动轮询。
-- **表单保护**：设置页通过 `beforeLeave` 比较草稿与基线，存在未保存修改时离开会弹出确认框。
-- **主题**：`initThemeSync()` 在同源 iframe 内跟随宿主 `data-theme` / `data-accent`，独立打开时读取 `godesk-theme` / `godesk-accent` 或跟随系统；设置页的 3 档主题与 5 套强调色直接调用 `theme.js`。
-
-## Docker / Podman 动态能力
-
-`getEngineContext()` 是唯一事实来源，壳层与视图都从它读取引擎、`ready`、`capabilities`、`counts` 与 `error`：
-
-| 能力 | Docker | Podman |
+| Layer | Path | Responsibility |
 | --- | --- | --- |
-| Compose | `docker compose` 插件 | `podman-compose` |
-| Pods | 不显示 | 侧栏分组与概览计数 |
-| Quadlet | 不显示 | 侧栏分组与设置探测行 |
-| Rootless | Rootful 为主 | Rootless Socket `/run/user/.../podman.sock` |
+| Desktop shell | `web/app.js` | Hash routing, sidebar, command bar, status bar, engine switching, abortable views |
+| API boundary | `web/api.js` | REST client, `ContainerEngineError`, WebSocket stream multiplexing, `subscribeState` |
+| Views | `web/views/` | Overview, containers and detail tabs, Compose, images, networks, volumes, Podman views, settings |
+| Lua entry | `lua/init.lua` | HTTP routes, response envelope, lifecycle hooks |
+| Engines | `lua/engines/` | Detection plus Docker and Podman CLI adapters behind one capability model |
+| Services | `lua/services/` | Overview, containers, Compose, images, networks, volumes, settings |
+| Storage | `lua/lib/store.lua` | Per-plugin SQLite for settings and preferences |
 
-引擎异常（`not_installed` / `stopped` / `permission_denied` / `error`）时，概览直接呈现 `errorToStateView` 与恢复命令；设置页始终可打开，用于重新检测、查看 Socket/CLI 状态和调整连接参数。
+Engine context is the single source of truth for the shell and every view: engine id, readiness, capabilities, counts, and classified errors such as `not_installed`, `stopped`, `permission_denied`, and `error`.
 
-## 未来接入 Lua 后端
+| Capability | Docker | Podman |
+| --- | --- | --- |
+| Compose | `docker compose` plugin | `podman-compose` |
+| Pods | Not shown | Sidebar group and overview count |
+| Quadlet | Not shown | Sidebar group and settings probe |
+| Rootless | Mainly rootful | Rootless socket `/run/user/.../podman.sock` |
 
-`api.js` 刻意保留显式方法表，替换传输层时不需要改视图：
+Backend surface implemented in v0.1.0:
 
-- 快照：`GET /overview`、`GET /engines`、`GET /engines/context`、`GET /engines/detect`、`GET /settings`
-- 设置：`POST /settings`、`POST /registries`、`DELETE /registries/:id`、`POST /registries/:id/test`、`POST /engines/test`、`POST /engines/:id/switch`
-- 动作：容器 / Compose / 镜像 / 网络 / 卷的增删改查与 prune
-- 流式：容器日志与 Compose 操作用 WebSocket 分块推送，对应 Lua 侧 `host.process.spawn` 的 `onStdout`
-- 状态：`subscribeState(fn)` 对应宿主的引擎状态事件，用于刷新侧栏与当前视图
+- Snapshots: `GET /overview`, `/overview/resources`, `/overview/disk`, `/engines`, `/engines/context`, `/settings`
+- Settings: `POST /settings`, `/engines/detect`, `/engines/test`, `/engines/test-sudo`, `/engines/:id/switch`
+- Actions: container / Compose / image / network / volume CRUD and prune
+- Streaming: `POST /streams/logs/start`, `/streams/compose/start`, `/streams/images/pull`; chunks and completion arrive on `/events`
+- Phase 3 placeholders: `GET /pods`, `GET /quadlets` (empty while the engine is online) and write routes returning `501`
 
-Lua 侧预计通过 `host.process.exec` 执行 `docker` / `podman` CLI，用 `host.fs` 管理 Compose 工作目录。当前原型中，连接模式、Socket 路径、CLI 超时暂存于 `localStorage`（`cm.connection.v1`），Compose 自动发现与默认模板暂存于 `cm.compose.preferences.v1`，待后端接入后由设置接口下发；`saveSettings` 已写入的 Compose 目录、默认引擎与日志行数会进入 mock 状态。
+Planned next: Pods and Quadlet lifecycle operations, registry add / remove / test, and further hardening of the CLI adapters. Views and routes already exist for these areas, so the work is concentrated in the Lua services.
 
-## 已知边界
+## Development and verification
 
-- 所有容器、镜像、卷操作与 prune 均为 mock 模拟，不会影响本机 Docker / Podman。
-- `mock-api.js` 的 `saveSettings` 不覆盖连接模式、Socket 与超时，这三项仅在前端草稿中保存并已在 UI 注明。
-- Compose 默认模板是前端偏好，供「部署 Compose」新建流程参考，尚未由后端校验。
+Validate the package as the host sees it:
+
+```sh
+ext validate --strict .
+```
+
+Run the Lua backend integration tests (they install the real plugin ZIP into an in-process Extension Host and use deterministic `docker` / `podman` mocks):
+
+```sh
+cd tests && GOWORK=off go test ./...
+```
+
+Check JavaScript syntax:
+
+```sh
+node --check web/*.js web/views/*.js
+```
+
+## License
+
+[MIT](LICENSE).

@@ -5,8 +5,8 @@
  *   `data-theme` / `data-theme-preference` / `data-accent` 为事实来源，
  *   并通过 MutationObserver 实时跟随宿主切换。
  * - 独立打开时（或无法访问宿主文档），读取 localStorage 的
- *   `godesk-theme`（兼容 `react-web-desktop-theme`）与 `godesk-accent`，
- *   无显式配置则跟随 `prefers-color-scheme`。
+ *   `godesk-theme` 与 `godesk-accent`，无显式配置则跟随
+ *   `prefers-color-scheme`。
  * - 手动切换始终持久化到 localStorage；嵌入时只在本页生效，
  *   宿主下一次变更会重新接管外观。
  */
@@ -26,7 +26,6 @@ export const ACCENT_OPTIONS = [
 ];
 
 const THEME_KEY = "godesk-theme";
-const LEGACY_THEME_KEY = "react-web-desktop-theme";
 const ACCENT_KEY = "godesk-accent";
 
 const THEME_IDS = new Set(THEME_OPTIONS.map((option) => option.id));
@@ -78,10 +77,8 @@ function persist(key, value) {
 }
 
 function storedPreference() {
-  const modern = readStored(THEME_KEY);
-  if (isThemeId(modern)) return modern;
-  const legacy = readStored(LEGACY_THEME_KEY);
-  if (isThemeId(legacy)) return legacy;
+  const stored = readStored(THEME_KEY);
+  if (isThemeId(stored)) return stored;
   const firstPaint = docRoot.dataset.themePreference;
   return isThemeId(firstPaint) ? firstPaint : "system";
 }
@@ -189,8 +186,7 @@ function refresh(options = {}) {
 }
 
 function onStorage(event) {
-  if (event.key !== null && event.key !== THEME_KEY
-    && event.key !== LEGACY_THEME_KEY && event.key !== ACCENT_KEY) {
+  if (event.key !== null && event.key !== THEME_KEY && event.key !== ACCENT_KEY) {
     return;
   }
   refresh();

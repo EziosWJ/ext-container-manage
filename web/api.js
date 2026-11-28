@@ -10,14 +10,14 @@
  *      - `stream:end`    → data 至少包含 `streamId`
  *
  * 路径从 window.location.pathname 推导，既可独立访问
- * `http://127.0.0.1:5001/extensions/cn.ezios.container-manage/web/`，
+ * `http://127.0.0.1:5001/extensions/de.jianwang.container-manage/web/`，
  * 也可嵌入任意反向代理前缀。
  *
  * 契约：默认导出 api，具名导出 subscribeState。
  */
 
 const match = window.location.pathname.match(/^(.*?\/extensions\/[^/]+)\/web(?:\/.*)?$/);
-const EXT_BASE = match ? match[1] : "/extensions/cn.ezios.container-manage";
+const EXT_BASE = match ? match[1] : "/extensions/de.jianwang.container-manage";
 const API_BASE = `${EXT_BASE}/api`;
 const WS_PATH = `${EXT_BASE}/events`;
 

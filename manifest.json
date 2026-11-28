@@ -1,12 +1,32 @@
 {
   "schemaVersion": 1,
-  "id": "cn.ezios.container-manage",
-  "name": "容器管理",
+  "id": "de.jianwang.container-manage",
+  "name": "Container Manager",
   "version": "0.1.0",
-  "minHostVersion": "0.3.0",
+  "minHostVersion": "0.1.0",
   "hostApi": { "min": 1, "max": 1 },
+  "description": "Unified Docker and Podman container operations panel for containers, compose, images, and pods.",
+  "author": {
+    "name": "Jian Wang",
+    "url": "https://jianwang.de"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/EziosWJ/ext-container-manage",
+  "icon": "web/icon.svg",
+  "categories": ["container", "ops"],
+  "keywords": ["docker", "podman", "containers", "compose"],
+  "requirements": {
+    "os": ["linux"],
+    "commands": ["docker"]
+  },
   "entry": {
     "web": "web/index.html",
     "lua": "lua/init.lua"
+  },
+  "locales": {
+    "zh-CN": {
+      "name": "容器管理",
+      "description": "统一管理 Docker 与 Podman 的容器、Compose 项目、镜像、网络、存储卷与 Pods。"
+    }
   }
 }

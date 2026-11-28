@@ -14,7 +14,6 @@
       var THEMES = ["system", "light", "dark"];
       var ACCENTS = ["blue", "iris", "teal", "amber", "rose"];
       var THEME_KEY = "godesk-theme";
-      var LEGACY_THEME_KEY = "react-web-desktop-theme";
       var ACCENT_KEY = "godesk-accent";
       var root = document.documentElement;
 
@@ -47,7 +46,6 @@
       }
 
       var stored = read(THEME_KEY);
-      if (!isTheme(stored)) stored = read(LEGACY_THEME_KEY);
       var preference = hostTheme ? (hostPreference || hostTheme) : (isTheme(stored) ? stored : "system");
 
       var storedAccent = read(ACCENT_KEY);

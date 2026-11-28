@@ -1,6 +1,12 @@
 # GoDesk Extension Host runtime data
 .ext/
 
+# Build output
+dist/
+
+# Playwright MCP artifacts
+.playwright-mcp/
+
 # OS & editor files
 .DS_Store
 Thumbs.db
