@@ -4,7 +4,7 @@
   <p><strong>Docker and Podman, one panel.</strong></p>
   <p>A GoDesk extension for managing containers, Compose projects, images, networks, and volumes on a single Linux host.</p>
   <p>
-    <a href="https://github.com/EziosWJ/ext-container-manage/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="Latest release"></a>
+    <a href="https://github.com/EziosWJ/ext-container-manage/releases/tag/v0.1"><img src="https://img.shields.io/badge/release-v0.1-blue" alt="Latest release"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
     <a href="manifest.json"><img src="https://img.shields.io/badge/Extension_Host-%3E%3D0.1.0-blue" alt="Extension Host 0.1.0 or newer"></a>
     <a href="https://github.com/EziosWJ/ext-container-manage"><img src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black" alt="Linux"></a>

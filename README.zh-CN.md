@@ -4,7 +4,7 @@
   <p><strong>Docker 与 Podman，一个面板。</strong></p>
   <p>面向单台 Linux 主机的 GoDesk 扩展，统一管理容器、Compose 项目、镜像、网络与存储卷。</p>
   <p>
-    <a href="https://github.com/EziosWJ/ext-container-manage/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-blue" alt="最新版本"></a>
+    <a href="https://github.com/EziosWJ/ext-container-manage/releases/tag/v0.1"><img src="https://img.shields.io/badge/release-v0.1-blue" alt="最新版本"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
     <a href="manifest.json"><img src="https://img.shields.io/badge/Extension_Host-%3E%3D0.1.0-blue" alt="Extension Host 0.1.0 或更新版本"></a>
     <a href="https://github.com/EziosWJ/ext-container-manage"><img src="https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black" alt="Linux"></a>
