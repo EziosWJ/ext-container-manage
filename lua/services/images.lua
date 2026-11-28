@@ -1,10 +1,13 @@
 -- lua/services/images.lua
--- 镜像服务：列表、打标签、删除标签、删除与清理。
+-- 镜像服务：列表、打标签、删除标签、删除、清理与流式拉取。
 -- 目标运行时：Extension-Host v0.3.x（GopherLua，Lua 5.1 语法）。
 
 local util = require("lib.util")
 local errors = require("lib.errors")
 local metrics = require("lib.metrics")
+local cli = require("lib.cli")
+local streams = require("lib.streams")
+local common = require("engines.common")
 local detect = require("engines.detect")
 
 local M = {}
@@ -254,6 +257,220 @@ function M.prune(payload)
   })
 
   return res, nil
+end
+
+-- ---------------------------------------------------------------------------
+-- 拉取（流式）
+-- ---------------------------------------------------------------------------
+
+local PULL_TIMEOUT_MS = 600000
+local PULL_LOOKUP_TIMEOUT_MS = 3000
+
+-- 把 tracker 产出的事件转成 stream:chunk 负载；streams 的 emit 会补齐 streamId / kind。
+local function emit_events(events, emit, stream_name)
+  if type(events) ~= "table" then
+    return
+  end
+
+  for i = 1, #events do
+    local event = events[i]
+    if type(event) == "table" then
+      emit({
+        stream = stream_name,
+        stage = event.stage,
+        percent = event.percent,
+        layers = util.array(event.layers),
+        chunk = event.line,
+        line = event.line,
+      })
+    end
+  end
+end
+
+-- Docker 展示本地镜像时通常省略默认的 docker.io/library/ 前缀，Podman 则保留。
+local function strip_default_registry(value)
+  local text = util.trim(value)
+  if text == "" then
+    return ""
+  end
+
+  local lower = text:lower()
+  if lower:sub(1, 18) == "docker.io/library/" then
+    return text:sub(19)
+  end
+  if lower:sub(1, 8) == "library/" then
+    return text:sub(9)
+  end
+  return text
+end
+
+local function image_matches_keys(image, keys)
+  local fields = { image.repoTags, image.repoDigests }
+  for f = 1, #fields do
+    local values = fields[f]
+    if type(values) == "table" then
+      for i = 1, #values do
+        local value = values[i]
+        if type(value) == "string" and value ~= "" then
+          if keys[value] then
+            return true
+          end
+          local stripped = strip_default_registry(value)
+          if stripped ~= "" and keys[stripped] then
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- 尽力在拉取成功后定位镜像列表中的新条目；未命中时返回 nil，不影响拉取结果。
+local function find_pulled_image(images, display_ref, pull_ref)
+  if type(images) ~= "table" then
+    return nil
+  end
+
+  local keys = {}
+  local refs = { display_ref, pull_ref }
+  for i = 1, #refs do
+    local ref = refs[i]
+    if type(ref) == "string" and ref ~= "" then
+      keys[ref] = true
+      local stripped = strip_default_registry(ref)
+      if stripped ~= "" then
+        keys[stripped] = true
+      end
+    end
+  end
+
+  for i = 1, #images do
+    local image = images[i]
+    if type(image) == "table" and image_matches_keys(image, keys) then
+      return image
+    end
+  end
+
+  return nil
+end
+
+function M.start_pull_stream(payload)
+  if type(payload) ~= "table" then
+    payload = {}
+  end
+
+  local raw_ref = util.trim(payload.reference or "")
+  local raw_registry = util.trim(payload.registry or "")
+
+  if raw_ref == "" then
+    return nil, validation_error("请输入要拉取的镜像引用")
+  end
+  if raw_ref:find("[%c%s]") ~= nil or raw_ref:sub(1, 1) == "-" then
+    return nil, validation_error("镜像引用格式不合法")
+  end
+  if raw_registry ~= ""
+    and (raw_registry:find("[%c%s]") ~= nil or raw_registry:sub(1, 1) == "-") then
+    return nil, validation_error("镜像引用格式不合法")
+  end
+
+  local engine, driver, cli_opts, err = online()
+  if not engine then
+    return nil, err
+  end
+
+  local pull_ref, display_ref = common.normalize_image_ref(raw_ref, raw_registry)
+  if pull_ref == "" then
+    return nil, validation_error("镜像引用格式不合法")
+  end
+
+  local args = driver.pull_image_args(pull_ref)
+  local program, final_args = cli.resolve_command(engine.kind, args, cli_opts)
+  local cmd_str = cli.format_cmd(program, final_args)
+
+  local tracker = common.new_pull_tracker(engine.kind, display_ref)
+
+  local function lookup_image()
+    local list_opts = common.copy_table(cli_opts)
+    list_opts.timeoutMs = PULL_LOOKUP_TIMEOUT_MS
+    local images = driver.list_images(list_opts)
+    return find_pulled_image(images, display_ref, pull_ref)
+  end
+
+  local streamId, stream_err = streams.start("pull", engine.kind, args, {
+    bin = cli_opts.bin,
+    socket = cli_opts.socket,
+    useSudo = cli_opts.useSudo,
+    timeoutMs = PULL_TIMEOUT_MS,
+    meta = {
+      reference = display_ref,
+      engineId = engine.id,
+    },
+    onChunk = function(stream, chunk, emit)
+      emit_events(tracker:feed(stream, chunk), emit, stream)
+    end,
+    onExit = function(res, emit)
+      emit_events(tracker:flush(), emit, "stdout")
+
+      if res.stopped then
+        return {
+          ok = false,
+          error = errors.new("CANCELLED", "已取消拉取 " .. display_ref),
+        }
+      end
+
+      if res.timedOut
+        or (res.exitCode ~= nil and tonumber(res.exitCode) ~= 0)
+        or res.error ~= nil then
+        local synthetic_res = {
+          exitCode = res.exitCode or -1,
+          timedOut = res.timedOut,
+          stderr = tracker:stderr_summary(),
+          stdout = "",
+        }
+        local classified = errors.classify_cli(engine.kind, synthetic_res, res.error, cmd_str)
+        if type(classified) ~= "table" then
+          classified = errors.new("COMMAND_FAILED", "拉取镜像 " .. display_ref .. " 失败", {
+            command = cmd_str,
+          })
+        end
+        return {
+          ok = false,
+          error = classified,
+          message = classified.message,
+          code = classified.code,
+          details = classified.details,
+          command = classified.command,
+        }
+      end
+
+      metrics.invalidate_df(engine.id)
+      local matched_image = lookup_image()
+      host.app.emit("state:changed", {
+        reason = "image_pulled",
+        engineId = engine.id,
+      })
+
+      local snap = tracker:snapshot()
+      return {
+        ok = true,
+        result = {
+          reference = display_ref,
+          layers = snap.layers,
+          image = matched_image,
+        },
+      }
+    end,
+  })
+
+  if not streamId then
+    return nil, stream_err
+  end
+
+  return {
+    streamId = streamId,
+    reference = display_ref,
+  }, nil
 end
 
 return M

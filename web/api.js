@@ -452,8 +452,10 @@ function streamContainerLogs(id, onLine) {
   };
 }
 
-function runComposeAction(name, action, onChunk) {
+function runComposeAction(name, action, onChunk, options = {}) {
   let cancelled = false;
+  let buffer = "";
+  let lastLevel = "info";
   let resolvePromise;
   let rejectPromise;
   const promise = new Promise((resolve, reject) => {
@@ -461,20 +463,53 @@ function runComposeAction(name, action, onChunk) {
     rejectPromise = reject;
   });
 
+  const emitLine = (rawLine) => {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line) return;
+    try {
+      if (typeof onChunk === "function") onChunk(line, lastLevel);
+    } catch (error) {
+      console.warn("[api] Compose 输出回调执行失败", error);
+    }
+  };
+
+  // 后端可能按任意大小切分 stdout/stderr，这里按行重新组装，
+  // 避免 streamConsole 出现跨多行的原始文本块。
+  const consume = (text, level) => {
+    lastLevel = level || "info";
+    if (!text) return;
+    buffer += text;
+    let index = buffer.indexOf("\n");
+    while (index >= 0) {
+      const line = buffer.slice(0, index);
+      buffer = buffer.slice(index + 1);
+      emitLine(line);
+      index = buffer.indexOf("\n");
+    }
+  };
+
+  const flush = () => {
+    if (!buffer) return;
+    const line = buffer;
+    buffer = "";
+    emitLine(line);
+  };
+
   const controller = startStream(
     "/streams/compose/start",
-    { name, action },
+    {
+      name,
+      action,
+      removeVolumes: Boolean(options && options.removeVolumes),
+    },
     {
       onChunk: (data) => {
         if (cancelled) return;
-        try {
-          if (typeof onChunk === "function") onChunk(chunkText(data), chunkLevel(data));
-        } catch (error) {
-          console.warn("[api] Compose 输出回调执行失败", error);
-        }
+        consume(chunkText(data), chunkLevel(data));
       },
       onEnd: (data) => {
         if (cancelled) return;
+        flush();
         const error = streamFailure(data);
         if (error) rejectPromise(error);
         else resolvePromise(data && data.result !== undefined ? data.result : data);
@@ -532,8 +567,14 @@ function pullImage(reference, registry, onProgress) {
           rejectPromise(error);
           return;
         }
-        const result = data && data.result !== undefined ? data.result : (data || {});
-        resolvePromise({ reference, ...result });
+        const result = data && data.result !== undefined && data.result !== null && typeof data.result === "object"
+          ? data.result
+          : (data || {});
+        resolvePromise({
+          ...result,
+          reference: result.reference || reference,
+          layers: Array.isArray(result.layers) ? result.layers : [],
+        });
       },
     },
   );
@@ -567,7 +608,16 @@ const api = {
   testSudo: () => request("POST", "/engines/test-sudo"),
 
   /* 概览 */
-  getOverview: (options = {}) => request("GET", options && options.refresh ? "/overview?refresh=1" : "/overview"),
+  getOverview: (options = {}) => {
+    const q = new URLSearchParams();
+    if (options && options.refresh) q.set("refresh", "1");
+    if (options && options.fast) q.set("fast", "1");
+    const qs = q.toString();
+    return request("GET", `/overview${qs ? `?${qs}` : ""}`);
+  },
+  getOverviewResources: () => request("GET", "/overview/resources"),
+  getOverviewDisk: (options = {}) =>
+    request("GET", options && options.refresh ? "/overview/disk?refresh=1" : "/overview/disk"),
 
   /* 容器 */
   listContainers: () => request("GET", "/containers"),

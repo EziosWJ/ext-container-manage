@@ -60,9 +60,17 @@ let active = { handle: null, controller: null, route: null };
 let committedHash = "#/overview";
 let renderToken = 0;
 let stateSyncTimer = null;
+let stateSyncInFlight = false;
+let stateSyncPending = false;
+let stateSyncPendingEvent = null;
+let lastStateSyncAt = 0;
 let activeMenu = null;
 let topbarHelpNode = null;
 let redirecting = false;
+
+const STATE_SYNC_DEBOUNCE_MS = 500;
+const STATE_SYNC_MIN_INTERVAL_MS = 2000;
+const ENGINE_SWITCH_DEBOUNCE_MS = 180;
 
 function zeroCounts() {
   return {
@@ -600,18 +608,21 @@ function updateStatusLeft() {
   const summary = counts.containersTotal > 0
     ? `运行 ${counts.containersRunning}/${counts.containersTotal}`
     : "无容器";
-  els.statusLeft.replaceChildren(
+  const nodes = [
     el("span", { class: "cm-dot", dataset: { tone: engineTone(engine) } }),
     el("span", { class: "cm-statusbar-text" }, engine ? `${engine.name} ${engine.version}` : "正在连接引擎…"),
-    socket
-      ? el("span", {
+  ];
+  if (socket) {
+    nodes.push(
+      el("span", {
         class: "cm-statusbar-text cm-mono cm-truncate",
         style: { maxWidth: "30ch" },
         title: socket,
-      }, socket)
-      : null,
-    el("span", { class: "cm-statusbar-text" }, summary),
-  );
+      }, socket),
+    );
+  }
+  nodes.push(el("span", { class: "cm-statusbar-text" }, summary));
+  els.statusLeft.replaceChildren(...nodes);
 }
 
 function buildStatusbar() {
@@ -967,31 +978,72 @@ function updateChrome() {
   updateThemeButton();
 }
 
-async function syncFromState() {
+async function syncFromState(eventData) {
+  if (stateSyncInFlight) {
+    stateSyncPending = true;
+    if (eventData) stateSyncPendingEvent = eventData;
+    return;
+  }
+  stateSyncInFlight = true;
+  lastStateSyncAt = Date.now();
   try {
-    await fetchContext();
-  } catch (error) {
-    console.warn("[app] 引擎上下文同步失败", error);
-    return;
-  }
-  updateChrome();
-  const route = parseRoute(currentHash());
-  if (KNOWN_ROUTES.has(route.name)) updateTopbarMeta(route);
+    try {
+      await fetchContext();
+    } catch (error) {
+      console.warn("[app] 引擎上下文同步失败", error);
+      return;
+    }
+    updateChrome();
+    const route = parseRoute(currentHash());
+    if (KNOWN_ROUTES.has(route.name)) updateTopbarMeta(route);
 
-  const block = capabilityBlock(route);
-  if (block) {
-    redirectToOverview(block);
-    return;
+    const block = capabilityBlock(route);
+    if (block) {
+      redirectToOverview(block);
+      return;
+    }
+
+    // 优先交由当前视图进行局部异步更新，避免整页销毁重挂载导致闪烁或丢失用户输入。
+    if (active.handle && typeof active.handle.onStateChange === "function") {
+      try {
+        const handled = await active.handle.onStateChange(eventData);
+        if (handled !== false) return;
+      } catch (error) {
+        console.warn("[app] 视图局部状态同步失败", error);
+        return;
+      }
+    }
+
+    await render(route, { force: true });
+  } finally {
+    stateSyncInFlight = false;
+    if (stateSyncPending) {
+      const pendingEvent = stateSyncPendingEvent;
+      stateSyncPending = false;
+      stateSyncPendingEvent = null;
+      scheduleStateSync(pendingEvent);
+    }
   }
-  await render(route, { force: true });
 }
 
-function scheduleStateSync() {
+function scheduleStateSync(eventData) {
+  if (eventData) stateSyncPendingEvent = eventData;
+  if (stateSyncInFlight) {
+    stateSyncPending = true;
+    return;
+  }
   if (stateSyncTimer) clearTimeout(stateSyncTimer);
+  const urgent = Boolean(eventData && eventData.reason === "engine_switched");
+  const elapsed = Date.now() - lastStateSyncAt;
+  const delay = urgent
+    ? ENGINE_SWITCH_DEBOUNCE_MS
+    : Math.max(STATE_SYNC_DEBOUNCE_MS, STATE_SYNC_MIN_INTERVAL_MS - elapsed);
   stateSyncTimer = setTimeout(() => {
     stateSyncTimer = null;
-    void syncFromState();
-  }, 80);
+    const payload = stateSyncPendingEvent;
+    stateSyncPendingEvent = null;
+    void syncFromState(payload);
+  }, delay);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1060,7 +1112,7 @@ async function boot() {
   updateChrome();
   subscribeAppearance(() => updateThemeButton());
   bindGlobalListeners();
-  subscribeState(() => scheduleStateSync());
+  subscribeState((event) => scheduleStateSync(event));
 
   try {
     await fetchContext();

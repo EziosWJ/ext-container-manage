@@ -667,12 +667,12 @@ export async function mount(root, ctx, route) {
 
   function columnProfile(width) {
     const w = Number(width) || 1000;
-    if (w >= 880) return "full";
-    if (w >= 800) return "no-created";
-    if (w >= 700) return "no-created-image";
-    if (w >= 640) return "no-created-image-cpu";
-    if (w >= 560) return "no-created-image-cpu-mem";
-    if (w >= 470) return "compact";
+    if (w >= 920) return "full";
+    if (w >= 840) return "no-created";
+    if (w >= 740) return "no-created-image";
+    if (w >= 680) return "no-created-image-cpu";
+    if (w >= 600) return "no-created-image-cpu-mem";
+    if (w >= 520) return "compact";
     return "narrow";
   }
 
@@ -689,14 +689,20 @@ export async function mount(root, ctx, route) {
         title: `复制端口映射 ${mapping}`,
         "aria-label": `复制端口映射 ${mapping}`,
         style: {
-          maxWidth: "58px",
+          flex: "0 1 auto",
+          maxWidth: "116px",
           minWidth: "0",
           overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
         },
       },
-      label,
+      el(
+        "span",
+        {
+          class: "cm-chip-text cm-truncate",
+          style: { display: "block", maxWidth: "100%" },
+        },
+        label,
+      ),
     );
     chip.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -744,14 +750,20 @@ export async function mount(root, ctx, route) {
                 class: "cm-chip",
                 title: `Compose 项目：${row.composeProject}`,
                 style: {
-                  flex: "none",
-                  maxWidth: "70px",
+                  flex: "0 1 auto",
+                  minWidth: "0",
+                  maxWidth: "120px",
                   overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
                 },
               },
-              row.composeProject,
+              el(
+                "span",
+                {
+                  class: "cm-chip-text cm-truncate",
+                  style: { display: "block", maxWidth: "100%" },
+                },
+                row.composeProject,
+              ),
             ));
           }
           if (row.pod) {
@@ -761,25 +773,31 @@ export async function mount(root, ctx, route) {
                 class: "cm-chip",
                 title: `Pod：${row.pod}`,
                 style: {
-                  flex: "none",
-                  maxWidth: "70px",
+                  flex: "0 1 auto",
+                  minWidth: "0",
+                  maxWidth: "120px",
                   overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
                 },
               },
-              row.pod,
+              el(
+                "span",
+                {
+                  class: "cm-chip-text cm-truncate",
+                  style: { display: "block", maxWidth: "100%" },
+                },
+                row.pod,
+              ),
             ));
           }
           return el(
             "div",
-            { class: "cm-stack", style: { gap: "2px", minWidth: "0" } },
-            el("span", { class: "cm-cell-name", title: row.name }, row.name),
+            { class: "cm-stack", style: { gap: "4px", paddingBlock: "3px", minWidth: "0" } },
+            el("span", { class: "cm-cell-name cm-truncate", title: row.name, style: { display: "block" } }, row.name),
             el(
               "div",
               {
                 class: "cm-cell-sub",
-                style: { display: "flex", alignItems: "center", gap: "3px", minWidth: "0" },
+                style: { display: "flex", alignItems: "center", gap: "4px", minWidth: "0" },
               },
               el("span", { class: "cm-mono", title: row.id, style: { flex: "none" } }, String(row.shortId || shortId(row.id)).slice(0, 8)),
               tags.length ? el("span", { class: "cm-muted", "aria-hidden": "true", style: { flex: "none" } }, "·") : null,
@@ -834,19 +852,19 @@ export async function mount(root, ctx, route) {
         key: "ports",
         label: "端口映射",
         sortable: false,
-        width: "96px",
+        width: "144px",
         hideBelow: "sm",
         render: (row) => {
           const list = String(row.portText || "").split(",").map((item) => item.trim()).filter(Boolean);
           if (!list.length) return el("span", { class: "cm-muted" }, "—");
-          const wrap = el("div", { class: "cm-row", style: { gap: "3px", minWidth: "0", flexWrap: "nowrap" } });
+          const wrap = el("div", { class: "cm-row", style: { gap: "4px", minWidth: "0", flexWrap: "nowrap" } });
           wrap.append(portChip(list[0]));
           if (list.length > 1) {
             wrap.append(
               el(
                 "span",
                 { class: "cm-chip cm-mono", title: list.join("\n"), style: { flex: "none" } },
-                `+${list.length - 1}`,
+                el("span", { class: "cm-chip-text" }, `+${list.length - 1}`),
               ),
             );
           }

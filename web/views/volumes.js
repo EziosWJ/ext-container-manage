@@ -452,13 +452,7 @@ export async function mount(root, ctx, route) {
     toolbarHost.replaceChildren();
     mainHost.replaceChildren();
     if (loading) {
-      mainHost.append(
-        el(
-          "div",
-          { style: { display: "grid", flex: "1 1 auto", placeItems: "center", padding: "24px" } },
-          loadingBlock("正在读取存储卷列表…"),
-        ),
-      );
+      mainHost.append(el("div", { class: "cm-loading-host" }, loadingBlock("正在读取存储卷列表…")));
       return;
     }
     if (error) {
@@ -523,15 +517,30 @@ export async function mount(root, ctx, route) {
 
   function detailHeader(volume) {
     const stacked = split.root.dataset.stacked === "true";
+    const closeBtn = button("", {
+      variant: "ghost",
+      icon: "x",
+      compact: true,
+      className: "cm-detail-close",
+      ariaLabel: "关闭存储卷详情",
+      title: "关闭详情",
+      onClick: () => {
+        selectedName = null;
+        detail = null;
+        split.setDetailOpen(false);
+        renderTable({ keepScroll: true });
+      },
+    });
     return el(
       "div",
-      { class: "cm-detail-header", style: { margin: "-12px -12px 0", marginBlockEnd: "-2px" } },
+      { class: "cm-detail-header" },
       el(
         "div",
         { class: "cm-detail-header-row" },
         stacked ? null : el("h2", { class: "cm-detail-title cm-mono" }, volume.name),
         volume.unused ? badge("未使用", "neutral", { dot: true }) : badge("使用中", "success", { dot: true }),
         badge(volume.driver || "local", "neutral", { mono: true }),
+        closeBtn,
       ),
       el("div", { class: "cm-detail-sub" }, `${fmtBytes(volume.sizeBytes)} · 创建于 ${fmtRelative(volume.created)}`),
       el(
@@ -655,11 +664,7 @@ export async function mount(root, ctx, route) {
       detail = null;
       split.setDetailOpen(true);
       detailHost.replaceChildren(
-        el(
-          "div",
-          { style: { display: "grid", placeItems: "center", padding: "32px 12px" } },
-          loadingBlock("正在读取存储卷详情…"),
-        ),
+        el("div", { class: "cm-loading-host", style: { paddingBlock: "32px" } }, loadingBlock("正在读取存储卷详情…")),
       );
     }
     try {

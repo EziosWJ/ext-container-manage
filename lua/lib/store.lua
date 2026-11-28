@@ -241,6 +241,100 @@ function M.set_active_engine_id(engineId)
 end
 
 -- ---------------------------------------------------------------------------
+-- External Compose projects
+-- ---------------------------------------------------------------------------
+
+local EXTERNAL_COMPOSE_COLUMNS = "SELECT name, working_dir, config_file, engine_id, created_at "
+  .. "FROM cm_external_compose"
+
+local function map_external_compose(row)
+  return {
+    name = row.name,
+    workingDir = row.working_dir,
+    configFile = row.config_file,
+    engineId = row.engine_id or "",
+    createdAt = row.created_at or "",
+  }
+end
+
+function M.list_external_compose(engine_id)
+  local rows
+  if type(engine_id) == "string" and engine_id ~= "" then
+    rows = host.storage.query(
+      EXTERNAL_COMPOSE_COLUMNS .. " WHERE engine_id = ? OR engine_id = '' ORDER BY name ASC",
+      { engine_id }
+    )
+  else
+    rows = host.storage.query(EXTERNAL_COMPOSE_COLUMNS .. " ORDER BY name ASC")
+  end
+
+  local items = {}
+  for i = 1, #rows do
+    items[i] = map_external_compose(rows[i])
+  end
+  return util.array(items)
+end
+
+function M.get_external_compose(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  local rows = host.storage.query(
+    EXTERNAL_COMPOSE_COLUMNS .. " WHERE name = ?",
+    { name }
+  )
+  if #rows == 0 then return nil end
+  return map_external_compose(rows[1])
+end
+
+function M.upsert_external_compose(entry)
+  if type(entry) ~= "table" then
+    return nil, validation_error("外部 Compose 记录必须是对象")
+  end
+
+  local name = entry.name
+  if type(name) ~= "string" or name == "" then
+    return nil, validation_error("外部 Compose 项目名称不能为空")
+  end
+
+  local working_dir = entry.workingDir
+  if type(working_dir) ~= "string" or working_dir:sub(1, 1) ~= "/" then
+    return nil, validation_error("外部 Compose 工作目录必须是绝对路径")
+  end
+  working_dir = trim_dir(working_dir)
+
+  local config_file = entry.configFile
+  if type(config_file) ~= "string" or config_file == "" then
+    config_file = "compose.yaml"
+  end
+
+  local engine_id = type(entry.engineId) == "string" and entry.engineId or ""
+  local created_at
+  if type(entry.createdAt) == "string" and entry.createdAt ~= "" then
+    created_at = entry.createdAt
+  else
+    created_at = util.iso_now()
+  end
+
+  host.storage.exec(
+    "INSERT INTO cm_external_compose (name, working_dir, config_file, engine_id, created_at) "
+      .. "VALUES (?, ?, ?, ?, ?) "
+      .. "ON CONFLICT(name) DO UPDATE SET working_dir = excluded.working_dir, "
+      .. "config_file = excluded.config_file, engine_id = excluded.engine_id",
+    { name, working_dir, config_file, engine_id, created_at }
+  )
+
+  return M.get_external_compose(name), nil
+end
+
+function M.delete_external_compose(name)
+  if type(name) ~= "string" or name == "" then return false end
+  local affected = host.storage.exec(
+    "DELETE FROM cm_external_compose WHERE name = ?",
+    { name }
+  )
+  return (tonumber(affected) or 0) > 0
+end
+
+-- ---------------------------------------------------------------------------
 -- Registries
 -- ---------------------------------------------------------------------------
 

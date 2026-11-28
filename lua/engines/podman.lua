@@ -60,6 +60,10 @@ local function bin_of(opts)
   return DEFAULT_BIN
 end
 
+local function is_light_opts(opts)
+  return type(opts) == "table" and opts.light == true
+end
+
 local function decode_json(text)
   if type(text) ~= "string" or util.trim(text) == "" then
     return nil
@@ -1307,7 +1311,7 @@ function M.list_images(opts)
     end
   end
 
-  if #entries > 0 then
+  if #entries > 0 and not is_light_opts(opts) then
     apply_image_usage(entries, image_usage(opts))
   end
 
@@ -1627,47 +1631,49 @@ function M.list_networks(opts)
     end
   end
 
-  local containers = {}
-  if #entries > 0 then
-    local fetched = M.list_containers(opts)
-    if type(fetched) == "table" then
-      containers = fetched
-    end
-  end
-  local state_map = container_state_map(containers)
-
-  if #ids > 0 then
-    local inspect_args = { "network", "inspect" }
-    for i = 1, #ids do
-      inspect_args[#inspect_args + 1] = ids[i]
-    end
-
-    local inspect_res, inspect_err = cli.exec(KIND, inspect_args, merge_opts(opts, {
-      allowNonZero = true,
-      maxOutputBytes = MAX_INSPECT_BYTES,
-    }))
-    local decoded = nil
-    if inspect_res ~= nil and inspect_err == nil then
-      decoded = decode_json(inspect_res.stdout or "")
-    end
-
-    for _, raw in ipairs(object_list(decoded)) do
-      local raw_id = to_text(raw.id or raw.Id or raw.ID)
-      local raw_name = to_text(raw.name or raw.Name)
-      local entry = by_id[raw_id] or by_name[raw_name]
-      if entry then
-        enrich_network(entry, raw, state_map, containers)
+  if not is_light_opts(opts) then
+    local containers = {}
+    if #entries > 0 then
+      local fetched = M.list_containers(opts)
+      if type(fetched) == "table" then
+        containers = fetched
       end
     end
-  end
+    local state_map = container_state_map(containers)
 
-  for i = 1, #entries do
-    local entry = entries[i]
-    if #entry.containers == 0 then
-      entry.containers = fallback_network_containers(entry.name, containers)
-      sort_network_containers(entry.containers)
-      entry.containerCount = #entry.containers
-      entry.unused = entry.containerCount == 0
+    if #ids > 0 then
+      local inspect_args = { "network", "inspect" }
+      for i = 1, #ids do
+        inspect_args[#inspect_args + 1] = ids[i]
+      end
+
+      local inspect_res, inspect_err = cli.exec(KIND, inspect_args, merge_opts(opts, {
+        allowNonZero = true,
+        maxOutputBytes = MAX_INSPECT_BYTES,
+      }))
+      local decoded = nil
+      if inspect_res ~= nil and inspect_err == nil then
+        decoded = decode_json(inspect_res.stdout or "")
+      end
+
+      for _, raw in ipairs(object_list(decoded)) do
+        local raw_id = to_text(raw.id or raw.Id or raw.ID)
+        local raw_name = to_text(raw.name or raw.Name)
+        local entry = by_id[raw_id] or by_name[raw_name]
+        if entry then
+          enrich_network(entry, raw, state_map, containers)
+        end
+      end
+    end
+
+    for i = 1, #entries do
+      local entry = entries[i]
+      if #entry.containers == 0 then
+        entry.containers = fallback_network_containers(entry.name, containers)
+        sort_network_containers(entry.containers)
+        entry.containerCount = #entry.containers
+        entry.unused = entry.containerCount == 0
+      end
     end
   end
 
@@ -1968,7 +1974,7 @@ function M.list_volumes(opts)
 
   local rows = util.parse_ndjson(res and res.stdout or "")
   local usage = {}
-  if #rows > 0 then
+  if #rows > 0 and not is_light_opts(opts) then
     usage = volume_usage(opts)
   end
   local out = {}
@@ -2207,6 +2213,362 @@ function M.system_df(opts)
     totalBytes = to_number(data and data.totalBytes, 0),
     reclaimableBytes = to_number(data and data.reclaimableBytes, 0),
     breakdown = util.array(data and data.breakdown or {}),
+  }, nil
+end
+
+-- ---------------------------------------------------------------------------
+-- 镜像拉取
+-- ---------------------------------------------------------------------------
+
+function M.pull_image_args(full_ref)
+  return { "pull", to_text(full_ref) }
+end
+
+-- ---------------------------------------------------------------------------
+-- Compose 驱动
+-- ---------------------------------------------------------------------------
+
+local function compose_spec(opts)
+  local spec = {
+    bin = bin_of(opts),
+    prefix = { "compose" },
+    engine_kind = KIND,
+    available = true,
+    err = nil,
+  }
+
+  local requested = type(opts) == "table" and opts.composeBinary or nil
+
+  if requested == "podman-compose" then
+    local path = host.process.lookPath("podman-compose")
+    if type(path) == "string" and path ~= "" then
+      spec.bin = path
+      spec.prefix = {}
+      return spec
+    end
+  end
+
+  if requested == "docker-compose" then
+    local path = host.process.lookPath("docker-compose")
+    if type(path) == "string" and path ~= "" then
+      spec.bin = path
+      spec.prefix = {}
+      return spec
+    end
+  end
+
+  return spec
+end
+
+function M.compose_spec(opts)
+  return compose_spec(opts)
+end
+
+local function compose_full_args(spec, args)
+  local out = {}
+  for i = 1, #spec.prefix do
+    out[#out + 1] = spec.prefix[i]
+  end
+  for i = 1, #args do
+    out[#out + 1] = args[i]
+  end
+  return out
+end
+
+local function compose_exec_opts(opts, spec, extra)
+  local merged = merge_opts(opts, { bin = spec.bin })
+  if type(extra) == "table" then
+    for key, value in pairs(extra) do
+      merged[key] = value
+    end
+  end
+  return merged
+end
+
+local function compose_combined_output(res)
+  return (to_text(res and res.stderr) .. "\n" .. to_text(res and res.stdout)):lower()
+end
+
+local function compose_looks_missing(combined)
+  local markers = {
+    "'compose' is not a docker command",
+    "compose is not a docker command",
+    "is not a docker command",
+    "compose is not a podman command",
+    "unknown command \"compose\"",
+    "unknown command: compose",
+    "command not found",
+    "no such file or directory",
+    "executable file not found",
+    "unknown flag",
+    "unknown shorthand",
+  }
+  for i = 1, #markers do
+    if combined:find(markers[i], 1, true) ~= nil then
+      return true
+    end
+  end
+  return false
+end
+
+-- JSON 数组优先（util.parse_ndjson 内部已实现），否则按 NDJSON 逐行解析。
+local function compose_parse_rows(text)
+  local trimmed = util.trim(text)
+  if trimmed == "" or trimmed == "[]" then
+    return {}, true
+  end
+  return util.parse_ndjson(text), false
+end
+
+function M.list_compose_projects(opts)
+  local spec = compose_spec(opts)
+  local exec_opts = compose_exec_opts(opts, spec, { allowNonZero = true })
+
+  local args = compose_full_args(spec, { "ls", "-a", "--format", "json" })
+  local res, err, cmd_str = cli.exec(KIND, args, exec_opts)
+  if res == nil then
+    return nil, err
+  end
+
+  local combined = compose_combined_output(res)
+  local exit_code = to_number(res.exitCode, 0)
+
+  if exit_code ~= 0 and (combined:find("unknown flag", 1, true) ~= nil
+      or combined:find("unknown shorthand", 1, true) ~= nil) then
+    args = compose_full_args(spec, { "ls", "--format", "json" })
+    res, err, cmd_str = cli.exec(KIND, args, exec_opts)
+    if res == nil then
+      return nil, err
+    end
+    combined = compose_combined_output(res)
+    exit_code = to_number(res.exitCode, 0)
+  end
+
+  local rows, empty = compose_parse_rows(res.stdout or "")
+  if empty then
+    return util.array(), nil
+  end
+
+  if exit_code ~= 0 then
+    if compose_looks_missing(combined) then
+      return util.array(), nil
+    end
+    if #rows == 0 then
+      return nil, errors.classify_cli(KIND, res, nil, cmd_str)
+    end
+  end
+
+  return common.parse_compose_ls_rows(rows), nil
+end
+
+function M.compose_ps(project_name, config_file, working_dir, opts)
+  local spec = compose_spec(opts)
+  local project = to_text(project_name)
+  local config = to_text(config_file)
+  local workdir = to_text(working_dir)
+
+  local args = {}
+  if workdir ~= "" then
+    args[#args + 1] = "--project-directory"
+    args[#args + 1] = workdir
+  end
+  if project ~= "" then
+    args[#args + 1] = "-p"
+    args[#args + 1] = project
+  end
+  if config ~= "" then
+    args[#args + 1] = "-f"
+    args[#args + 1] = config
+  end
+  args[#args + 1] = "ps"
+  args[#args + 1] = "-a"
+  args[#args + 1] = "--format"
+  args[#args + 1] = "json"
+
+  local exec_opts = compose_exec_opts(opts, spec, {
+    allowNonZero = true,
+    cwd = workdir ~= "" and workdir or nil,
+  })
+  local res, err, cmd_str = cli.exec(KIND, compose_full_args(spec, args), exec_opts)
+  if res == nil then
+    return nil, err
+  end
+
+  local rows, empty = compose_parse_rows(res.stdout or "")
+  if empty or #rows == 0 then
+    return util.array(), nil
+  end
+
+  local exit_code = to_number(res.exitCode, 0)
+  if exit_code ~= 0 then
+    local combined = compose_combined_output(res)
+    if combined:find("no such", 1, true) ~= nil
+      or combined:find("not found", 1, true) ~= nil
+      or combined:find("no configuration file", 1, true) ~= nil
+      or combined:find("no container", 1, true) ~= nil
+      or compose_looks_missing(combined) then
+      return util.array(), nil
+    end
+    -- 仍有可解析行时以实际数据为准，避免把警告误判为致命错误。
+  end
+
+  return common.parse_compose_ps_rows(rows), nil
+end
+
+function M.compose_validate(config_file, env_file, project_dir, opts)
+  local spec = compose_spec(opts)
+  local config = to_text(config_file)
+  local envfile = to_text(env_file)
+  local project = to_text(project_dir)
+
+  local base = {}
+  if project ~= "" then
+    base[#base + 1] = "--project-directory"
+    base[#base + 1] = project
+  end
+  if config ~= "" then
+    base[#base + 1] = "-f"
+    base[#base + 1] = config
+  end
+  if envfile ~= "" then
+    base[#base + 1] = "--env-file"
+    base[#base + 1] = envfile
+  end
+
+  local exec_opts = compose_exec_opts(opts, spec, {
+    allowNonZero = true,
+    cwd = project ~= "" and project or nil,
+  })
+
+  local function with_config(extra_args)
+    local args = {}
+    for i = 1, #base do
+      args[#args + 1] = base[i]
+    end
+    for i = 1, #extra_args do
+      args[#args + 1] = extra_args[i]
+    end
+    return compose_full_args(spec, args)
+  end
+
+  local used_json = true
+  local res, err, cmd_str = cli.exec(
+    KIND,
+    with_config({ "config", "--format", "json" }),
+    exec_opts
+  )
+  if res == nil then
+    return nil, err
+  end
+
+  local exit_code = to_number(res.exitCode, 0)
+  local stderr_lower = to_text(res.stderr):lower()
+
+  if exit_code ~= 0
+    and (stderr_lower:find("unknown flag", 1, true) ~= nil
+      or stderr_lower:find("unknown shorthand", 1, true) ~= nil)
+    and stderr_lower:find("format", 1, true) ~= nil then
+    used_json = false
+    res, err, cmd_str = cli.exec(KIND, with_config({ "config", "-q" }), exec_opts)
+    if res == nil then
+      return nil, err
+    end
+    exit_code = to_number(res.exitCode, 0)
+  end
+
+  local parsed = nil
+  if used_json and exit_code == 0 then
+    local decoded = decode_json(res.stdout or "")
+    if type(decoded) == "table" then
+      parsed = common.parse_compose_config_json(decoded)
+    end
+  end
+
+  return {
+    ok = exit_code == 0 and res.timedOut ~= true,
+    exitCode = exit_code,
+    stdout = to_text(res.stdout),
+    stderr = to_text(res.stderr),
+    parsed = parsed,
+    command = cmd_str or "",
+  }, nil
+end
+
+local COMPOSE_ACTIONS = {
+  up = true,
+  down = true,
+  restart = true,
+  pull = true,
+  recreate = true,
+  remove = true,
+}
+
+function M.compose_action_args(action, project_name, config_file, env_file, project_dir, options, opts)
+  local name = to_text(action):lower()
+  if not COMPOSE_ACTIONS[name] then
+    return nil, errors.new("VALIDATION_ERROR", "不支持的 Compose 操作：" .. to_text(action))
+  end
+  if type(options) ~= "table" then
+    options = {}
+  end
+
+  local spec = compose_spec(opts)
+  local project = to_text(project_name)
+  local config = to_text(config_file)
+  local envfile = to_text(env_file)
+  local workdir = to_text(project_dir)
+
+  local args = {}
+  if workdir ~= "" then
+    args[#args + 1] = "--project-directory"
+    args[#args + 1] = workdir
+  end
+  if project ~= "" then
+    args[#args + 1] = "-p"
+    args[#args + 1] = project
+  end
+  if config ~= "" then
+    args[#args + 1] = "-f"
+    args[#args + 1] = config
+  end
+  if envfile ~= "" then
+    args[#args + 1] = "--env-file"
+    args[#args + 1] = envfile
+  end
+
+  local remove_volumes = util.parse_bool(options.removeVolumes)
+
+  if name == "up" then
+    args[#args + 1] = "up"
+    args[#args + 1] = "-d"
+    args[#args + 1] = "--remove-orphans"
+  elseif name == "down" then
+    args[#args + 1] = "down"
+    args[#args + 1] = "--remove-orphans"
+    if remove_volumes then
+      args[#args + 1] = "--volumes"
+    end
+  elseif name == "restart" then
+    args[#args + 1] = "restart"
+  elseif name == "pull" then
+    args[#args + 1] = "pull"
+  elseif name == "recreate" then
+    args[#args + 1] = "up"
+    args[#args + 1] = "-d"
+    args[#args + 1] = "--force-recreate"
+    args[#args + 1] = "--remove-orphans"
+  elseif name == "remove" then
+    args[#args + 1] = "down"
+    args[#args + 1] = "--remove-orphans"
+    if remove_volumes then
+      args[#args + 1] = "--volumes"
+    end
+  end
+
+  return {
+    bin = spec.bin,
+    args = compose_full_args(spec, args),
+    cwd = workdir ~= "" and workdir or nil,
   }, nil
 end
 

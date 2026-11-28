@@ -244,7 +244,7 @@ export function mountContainerDetail(containerEl, options = {}) {
     const displayState = data.displayState || data.state;
     const unhealthy = displayState === "unhealthy";
 
-    const title = el("h2", { class: "cm-detail-title cm-detail-name", title: data.name }, data.name);
+    const title = el("h2", { class: "cm-detail-title cm-detail-name cm-truncate", title: data.name, style: { flex: "0 1 auto" } }, data.name);
     const stateBadge = badge(statusLabel(displayState), unhealthy ? "danger" : statusTone(displayState), {
       dot: true,
       pulse: data.state === "running" && !unhealthy,
@@ -259,7 +259,71 @@ export function mountContainerDetail(containerEl, options = {}) {
       )
       : null;
 
-    const actions = el("div", { class: "cm-detail-actions" });
+    const windowControls = el("div", { class: "cm-row", style: { gap: "4px", flex: "none" } });
+    if (typeof opts.onToggleExpand === "function") {
+      const expandBtn = button(state.expanded ? "还原" : "展开", {
+        variant: "ghost",
+        compact: true,
+        icon: "panel-right",
+        title: state.expanded ? "恢复分栏宽度" : "展开为全宽详情",
+        onClick: (event) => {
+          const next = Boolean(opts.onToggleExpand());
+          state.expanded = next;
+          updateExpandLabel(event.currentTarget, next);
+        },
+      });
+      expandBtn.setAttribute("aria-pressed", state.expanded ? "true" : "false");
+      windowControls.append(expandBtn);
+    }
+    if (typeof opts.onClose === "function") {
+      windowControls.append(
+        button("", {
+          variant: "ghost",
+          compact: true,
+          className: "compact",
+          icon: "x",
+          title: "关闭详情",
+          ariaLabel: "关闭详情",
+          onClick: () => opts.onClose(),
+        }),
+      );
+    }
+
+    const titleRow = el(
+      "div",
+      { class: "cm-detail-header-row", style: { flexWrap: "nowrap", alignItems: "center", gap: "8px" } },
+      el(
+        "div",
+        { class: "cm-row", style: { gap: "8px", flexWrap: "wrap", minWidth: "0", flex: "1 1 auto" } },
+        title,
+        stateBadge,
+        health,
+      ),
+      windowControls.childElementCount > 0 ? windowControls : null,
+    );
+
+    const metaChips = [];
+    if (data.image) metaChips.push(chips([data.image], { mono: true, limit: 1 }));
+    if (data.compose && data.compose.project) {
+      metaChips.push(chips([`Compose · ${data.compose.project}`], { limit: 1 }));
+    }
+    if (data.compose && data.compose.service) {
+      metaChips.push(chips([`服务 · ${data.compose.service}`], { limit: 1 }));
+    }
+    if (data.pod && data.pod.name) {
+      metaChips.push(chips([`Pod · ${data.pod.name}`], { limit: 1 }));
+    }
+
+    const subText = running
+      ? `${shortId(data.id)} · 已运行 ${fmtUptime(data.uptimeSeconds)} · 创建于 ${fmtRelative(data.created)}`
+      : `${shortId(data.id)} · ${data.status || statusLabel(displayState)} · 创建于 ${fmtRelative(data.created)}`;
+
+    const metaRow = el(
+      "div",
+      { class: "cm-detail-header-row", style: { gap: "6px" } },
+      ...metaChips,
+      el("span", { class: "cm-detail-sub", title: subText }, subText),
+    );
 
     const toggleBtn = button(running ? "停止" : "启动", {
       variant: running ? "secondary" : "primary",
@@ -287,72 +351,17 @@ export function mountContainerDetail(containerEl, options = {}) {
       onClick: (event) => removeThis(event.currentTarget),
     });
 
-    actions.append(toggleBtn, restartBtn, pauseBtn, deleteBtn);
-
-    let expandBtn = null;
-    if (typeof opts.onToggleExpand === "function") {
-      expandBtn = button(state.expanded ? "还原" : "展开", {
-        variant: "ghost",
-        compact: true,
-        icon: "panel-right",
-        title: state.expanded ? "恢复分栏宽度" : "展开为全宽详情",
-        onClick: (event) => {
-          const next = Boolean(opts.onToggleExpand());
-          state.expanded = next;
-          updateExpandLabel(event.currentTarget, next);
-        },
-      });
-      expandBtn.setAttribute("aria-pressed", state.expanded ? "true" : "false");
-      actions.append(el("span", { class: "cm-toolbar-divider" }), expandBtn);
-    }
-
-    if (typeof opts.onClose === "function") {
-      actions.append(
-        button("", {
-          variant: "ghost",
-          compact: true,
-          icon: "x",
-          title: "关闭详情",
-          ariaLabel: "关闭详情",
-          onClick: () => opts.onClose(),
-        }),
-      );
-    }
-
-    const metaChips = [chips([data.image], { mono: true, limit: 1 })];
-    if (data.compose && data.compose.project) {
-      metaChips.push(chips([`Compose · ${data.compose.project}`], { limit: 1 }));
-    }
-    if (data.compose && data.compose.service) {
-      metaChips.push(chips([`服务 · ${data.compose.service}`], { limit: 1 }));
-    }
-    if (data.pod && data.pod.name) {
-      metaChips.push(chips([`Pod · ${data.pod.name}`], { limit: 1 }));
-    }
-
-    const subText = running
-      ? `${shortId(data.id)} · 已运行 ${fmtUptime(data.uptimeSeconds)} · 创建于 ${fmtRelative(data.created)}`
-      : `${shortId(data.id)} · ${data.status || statusLabel(displayState)} · 创建于 ${fmtRelative(data.created)}`;
-
-    return el(
-      "header",
-      { class: "cm-detail-header" },
-      el(
-        "div",
-        { class: "cm-detail-header-row" },
-        title,
-        stateBadge,
-        health,
-        el("span", { class: "cm-spacer" }),
-        actions,
-      ),
-      el(
-        "div",
-        { class: "cm-detail-header-row" },
-        ...metaChips,
-        el("span", { class: "cm-detail-sub" }, subText),
-      ),
+    const actionsRow = el(
+      "div",
+      { class: "cm-detail-actions" },
+      toggleBtn,
+      restartBtn,
+      pauseBtn,
+      el("span", { class: "cm-spacer" }),
+      deleteBtn,
     );
+
+    return el("header", { class: "cm-detail-header" }, titleRow, metaRow, actionsRow);
   }
 
   /* ------------------------------------------------------------------------ */
@@ -511,12 +520,15 @@ export function mountContainerDetail(containerEl, options = {}) {
     const keys = Object.keys(labels).sort((a, b) => a.localeCompare(b));
     const labelListNode = el("div", { class: "cm-env-list" });
     if (keys.length === 0) {
-      labelListNode.append(el("div", { class: "cm-env-row" }, el("span", { class: "cm-caption" }, "未设置标签")));
+      labelListNode.append(
+        el("div", { class: "cm-env-row", style: { gridTemplateColumns: "1fr" } }, el("span", { class: "cm-caption" }, "未设置标签")),
+      );
     } else {
       for (const key of keys) {
+        const val = labels[key] === null || labels[key] === undefined ? "" : String(labels[key]);
         const row = el("div", { class: "cm-env-row", style: { gridTemplateColumns: "minmax(0, 0.9fr) minmax(0, 1.4fr)" } });
         row.append(el("span", { class: "cm-env-key", title: key }, key));
-        row.append(el("span", { class: "cm-env-value", title: String(labels[key]) }, String(labels[key])));
+        row.append(el("span", { class: "cm-env-value", title: val }, val));
         labelListNode.append(row);
       }
     }
@@ -572,7 +584,13 @@ export function mountContainerDetail(containerEl, options = {}) {
           width: "44px",
           align: "right",
           sortable: false,
-          render: (row) => copyButton(row.copyText, "复制端口映射"),
+          render: (row) => {
+            const btn = copyButton(row.copyText, "");
+            btn.classList.add("compact");
+            btn.title = "复制端口映射";
+            btn.setAttribute("aria-label", "复制端口映射");
+            return btn;
+          },
         },
       ],
       rows: portRows,
@@ -651,7 +669,7 @@ export function mountContainerDetail(containerEl, options = {}) {
       style: {
         flex: "1 1 auto",
         minHeight: "0",
-        padding: "0 12px 12px",
+        padding: "10px 12px 12px",
         overflow: "auto",
         overscrollBehavior: "contain",
       },
@@ -712,19 +730,21 @@ export function mountContainerDetail(containerEl, options = {}) {
       const list = el("div", { class: "cm-env-list" });
       rows.forEach((item) => {
         const index = env.indexOf(item);
-        const sensitive = Boolean(item.sensitive) || isSensitiveEnvKey(item.key);
+        const keyText = item.key === null || item.key === undefined ? "" : String(item.key);
+        const valText = item.value === null || item.value === undefined ? "" : String(item.value);
+        const sensitive = Boolean(item.sensitive) || isSensitiveEnvKey(keyText);
         const revealed = state.env.revealed.has(index);
         const masked = sensitive && !revealed;
         const row = el("div", { class: `cm-env-row${masked ? " is-sensitive" : ""}` });
-        row.append(el("span", { class: "cm-env-key", title: String(item.key) }, String(item.key)));
+        row.append(el("span", { class: "cm-env-key", title: keyText }, keyText));
 
         const valueEl = el(
           "span",
           {
             class: `cm-env-value${masked ? " is-masked" : ""}`,
-            title: masked ? "敏感值已遮罩" : String(item.value),
+            title: masked ? "敏感值已遮罩" : valText,
           },
-          masked ? maskEnvValue(item.value) : (String(item.value) === "" ? "（空值）" : String(item.value)),
+          masked ? maskEnvValue(valText) : (valText === "" ? "（空值）" : valText),
         );
         row.append(valueEl);
 
@@ -735,6 +755,7 @@ export function mountContainerDetail(containerEl, options = {}) {
               variant: "ghost",
               icon: masked ? "eye" : "eye-off",
               compact: true,
+              className: "compact",
               title: masked ? "显示敏感值" : "隐藏敏感值",
               ariaLabel: masked ? "显示敏感值" : "隐藏敏感值",
               onClick: () => {
@@ -745,7 +766,11 @@ export function mountContainerDetail(containerEl, options = {}) {
             }),
           );
         }
-        actions.append(copyButton(String(item.value), "复制变量值"));
+        const copyBtn = copyButton(valText, "");
+        copyBtn.classList.add("compact");
+        copyBtn.title = "复制变量值";
+        copyBtn.setAttribute("aria-label", "复制变量值");
+        actions.append(copyBtn);
         row.append(actions);
         list.append(row);
       });
@@ -826,6 +851,7 @@ export function mountContainerDetail(containerEl, options = {}) {
     refs.ts.textContent = fmtDateTime(snapshot.ts || Date.now());
     if (refs.cpuChart && typeof refs.cpuChart.setValues === "function") refs.cpuChart.setValues(stats.cpuSeries);
     if (refs.memChart && typeof refs.memChart.setValues === "function") refs.memChart.setValues(stats.memSeries);
+    if (refs.loadingNote) refs.loadingNote.hidden = true;
   }
 
   function stopSampling({ remount = false } = {}) {
@@ -892,7 +918,7 @@ export function mountContainerDetail(containerEl, options = {}) {
           liveBadge,
           helpTip("默认按需单次采样，开启实时采样后仅在当前面板可见时更新。", "资源监控"),
         ),
-        el("div", { class: "cm-row", style: { gap: "4px" } }, refreshBtn, toggleBtn),
+        el("div", { class: "cm-row", style: { gap: "6px" } }, refreshBtn, toggleBtn),
       ),
     );
 
@@ -943,6 +969,8 @@ export function mountContainerDetail(containerEl, options = {}) {
       ),
     );
 
+    const loadingNote = el("p", { class: "cm-caption", hidden: Boolean(stats.snapshot) }, "正在获取第一份采样…");
+
     stats.refs = {
       cpu: cpuSpan,
       mem: memSpan,
@@ -952,11 +980,12 @@ export function mountContainerDetail(containerEl, options = {}) {
       ts: tsSpan,
       cpuChart,
       memChart,
+      loadingNote,
     };
     updateStatsRefs();
 
     if (!stats.snapshot && !state.destroyed) {
-      wrap.append(el("p", { class: "cm-caption" }, "正在获取第一份采样…"));
+      wrap.append(loadingNote);
     }
 
     return wrap;
@@ -1270,7 +1299,7 @@ export function mountContainerDetail(containerEl, options = {}) {
 
     const viewWrap = el(
       "div",
-      { style: { flex: "1 1 auto", minHeight: "0", padding: "0 12px 12px", display: "flex" } },
+      { style: { flex: "1 1 auto", minHeight: "0", padding: "10px 12px 12px", display: "flex" } },
       view,
     );
 
@@ -1379,6 +1408,7 @@ export function mountContainerDetail(containerEl, options = {}) {
     }
     if (refs.connectBtn) refs.connectBtn.disabled = term.connected || !canTerminal();
     if (refs.disconnectBtn) refs.disconnectBtn.disabled = !term.connected;
+    if (refs.runBtn) refs.runBtn.disabled = !term.connected || term.busy;
   }
 
   function appendEntries(entries, config = {}) {
@@ -1554,8 +1584,6 @@ export function mountContainerDetail(containerEl, options = {}) {
       disconnectBtn,
       clearBtn,
       helpTip("命令式终端：每次回车在容器内执行单条命令并保留工作目录；非交互式 PTY，不支持 vim/top 等全屏交互程序。", "终端命令"),
-      el("span", { class: "cm-spacer" }),
-      status,
     );
 
     const quickHost = el("div", { class: "cm-row", style: { gap: "4px", flexWrap: "wrap" } });
@@ -1597,23 +1625,27 @@ export function mountContainerDetail(containerEl, options = {}) {
       disabled: !term.connected,
     });
 
+    const runBtn = button("", {
+      variant: "ghost",
+      compact: true,
+      className: "compact",
+      icon: "arrow-right",
+      disabled: !term.connected || term.busy,
+      title: "执行命令",
+      ariaLabel: "执行命令",
+      onClick: () => {
+        const value = inputEl.value;
+        inputEl.value = "";
+        runTerm(value);
+      },
+    });
+
     const inputRow = el(
       "div",
       { class: "cm-terminal-input" },
       promptEl,
       inputEl,
-      button("", {
-        variant: "ghost",
-        compact: true,
-        icon: "arrow-right",
-        title: "执行命令",
-        ariaLabel: "执行命令",
-        onClick: () => {
-          const value = inputEl.value;
-          inputEl.value = "";
-          runTerm(value);
-        },
-      }),
+      runBtn,
     );
 
     terminalEl.append(
@@ -1675,6 +1707,7 @@ export function mountContainerDetail(containerEl, options = {}) {
       status,
       connectBtn,
       disconnectBtn,
+      runBtn,
     };
 
     wrap.append(toolbar, quickHost, terminalEl);

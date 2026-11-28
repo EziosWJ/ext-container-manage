@@ -450,6 +450,35 @@ local function status_from_error(err)
   return STATUS_BY_ERROR[tostring(err.code or "")] or "error"
 end
 
+local function is_non_empty(value)
+  return value ~= nil and util.trim(tostring(value)) ~= ""
+end
+
+local function info_has_version(kind, info)
+  if type(info) ~= "table" then
+    return false
+  end
+  if kind == "podman" then
+    return type(info.version) == "table" and is_non_empty(info.version.Version)
+  end
+  return is_non_empty(info.ServerVersion)
+    and type(info.ClientInfo) == "table"
+    and is_non_empty(info.ClientInfo.Version)
+end
+
+local function fetch_version_info(engine, kind, opts)
+  -- version 探测是尽力而为：即使 info 失败或缺少版本字段，也能拿到客户端版本。
+  local version_info = probe_version(kind, opts)
+  if version_info then
+    local client = type(version_info.Client) == "table" and version_info.Client or nil
+    engine.cliVersion = first_non_empty(
+      { client and client.Version, version_info.Version, engine.cliVersion },
+      ""
+    )
+  end
+  return version_info
+end
+
 local function probe_engine(def, cli_path, settings, user, uid, owner, sudo_available)
   local engine = new_engine(def, cli_path, user)
   if cli_path == nil then
@@ -483,17 +512,8 @@ local function probe_engine(def, cli_path, settings, user, uid, owner, sudo_avai
     opts
   )
 
-  -- version 探测是尽力而为：即使 info 失败，也能拿到客户端版本。
-  local version_info = probe_version(def.kind, opts)
-  if version_info then
-    local client = type(version_info.Client) == "table" and version_info.Client or nil
-    engine.cliVersion = first_non_empty(
-      { client and client.Version, version_info.Version, engine.cliVersion },
-      ""
-    )
-  end
-
   if not info_result or info_err then
+    fetch_version_info(engine, def.kind, opts)
     local err = info_err or errors.new("NETWORK_ERROR", "命令未返回结果", {
       command = info_command,
     })
@@ -508,6 +528,7 @@ local function probe_engine(def, cli_path, settings, user, uid, owner, sudo_avai
 
   local info = decode_json(info_result.stdout)
   if info == nil then
+    fetch_version_info(engine, def.kind, opts)
     engine.status = "error"
     engine.online = false
     engine.reachable = false
@@ -518,6 +539,11 @@ local function probe_engine(def, cli_path, settings, user, uid, owner, sudo_avai
     end
     engine.command = info_command
     return engine
+  end
+
+  local version_info = nil
+  if not info_has_version(def.kind, info) then
+    version_info = fetch_version_info(engine, def.kind, opts)
   end
 
   engine.status = "online"

@@ -13,6 +13,8 @@ M.MAX_LOGS = MAX_LOGS
 local active = {}
 local seq = 0
 
+local EXIT_EXTRA_KEYS = { "ok", "result", "error", "message", "code", "details", "command" }
+
 local function count_by_kind(stream_kind)
   local count = 0
   for _, entry in pairs(active) do
@@ -44,6 +46,26 @@ function M.start(stream_kind, engine_kind, args, opts)
     })
   end
 
+  -- Emit helper handed to custom chunk/exit hooks. It stamps every payload
+  -- with this stream's identity so callers only supply their own fields.
+  local function make_emit(default_stream)
+    return function(payload)
+      if type(payload) ~= "table" then payload = {} end
+      payload.streamId = streamId
+      payload.kind = stream_kind
+      if payload.stream == nil then payload.stream = default_stream end
+      host.app.emit("stream:chunk", payload)
+    end
+  end
+
+  local function handle_chunk(stream, chunk)
+    if type(opts.onChunk) == "function" then
+      opts.onChunk(stream, chunk, make_emit(stream))
+    else
+      emit_chunk(stream, chunk)
+    end
+  end
+
   local handle, spawn_err = cli.spawn(engine_kind, args, {
     bin = opts.bin,
     socket = opts.socket,
@@ -52,14 +74,14 @@ function M.start(stream_kind, engine_kind, args, opts)
     env = opts.env,
     stdin = opts.stdin,
     timeoutMs = opts.timeoutMs,
-    onStdout = function(chunk) emit_chunk("stdout", chunk) end,
-    onStderr = function(chunk) emit_chunk("stderr", chunk) end,
+    onStdout = function(chunk) handle_chunk("stdout", chunk) end,
+    onStderr = function(chunk) handle_chunk("stderr", chunk) end,
     onExit = function(res)
       finished = true
       active[streamId] = nil
       res = res or {}
-      if type(opts.onExit) == "function" then opts.onExit(res) end
-      host.app.emit("stream:end", {
+
+      local end_payload = {
         streamId = streamId,
         kind = stream_kind,
         ok = (res.exitCode == 0 and not res.timedOut and not res.stopped and not res.error),
@@ -67,7 +89,21 @@ function M.start(stream_kind, engine_kind, args, opts)
         stopped = res.stopped,
         timedOut = res.timedOut,
         error = res.error,
-      })
+      }
+
+      if type(opts.onExit) == "function" then
+        local extra = opts.onExit(res, make_emit("stdout"))
+        if type(extra) == "table" then
+          for i = 1, #EXIT_EXTRA_KEYS do
+            local key = EXIT_EXTRA_KEYS[i]
+            if extra[key] ~= nil then
+              end_payload[key] = extra[key]
+            end
+          end
+        end
+      end
+
+      host.app.emit("stream:end", end_payload)
     end,
   })
 
@@ -127,6 +163,10 @@ function M.count()
   local count = 0
   for _ in pairs(active) do count = count + 1 end
   return count
+end
+
+function M.has(streamId)
+  return active[streamId] ~= nil
 end
 
 return M

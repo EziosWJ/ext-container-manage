@@ -442,13 +442,7 @@ export async function mount(root, ctx, route) {
     toolbarHost.replaceChildren();
     mainHost.replaceChildren();
     if (loading) {
-      mainHost.append(
-        el(
-          "div",
-          { style: { display: "grid", flex: "1 1 auto", placeItems: "center", padding: "24px" } },
-          loadingBlock("正在读取网络列表…"),
-        ),
-      );
+      mainHost.append(el("div", { class: "cm-loading-host" }, loadingBlock("正在读取网络列表…")));
       return;
     }
     if (error) {
@@ -523,9 +517,23 @@ export async function mount(root, ctx, route) {
       title: builtin ? "内置网络不可删除" : "删除此网络",
       onClick: () => requestRemove(network),
     });
+    const closeBtn = button("", {
+      variant: "ghost",
+      icon: "x",
+      compact: true,
+      className: "cm-detail-close",
+      ariaLabel: "关闭网络详情",
+      title: "关闭详情",
+      onClick: () => {
+        selectedId = null;
+        detail = null;
+        split.setDetailOpen(false);
+        renderTable({ keepScroll: true });
+      },
+    });
     return el(
       "div",
-      { class: "cm-detail-header", style: { margin: "-12px -12px 0", marginBlockEnd: "-2px" } },
+      { class: "cm-detail-header" },
       el(
         "div",
         { class: "cm-detail-header-row" },
@@ -538,6 +546,7 @@ export async function mount(root, ctx, route) {
             )
           : null,
         network.internal ? badge("internal", "neutral") : null,
+        closeBtn,
       ),
       el("div", { class: "cm-detail-sub" }, `${network.driver} · ${shortId(network.id, 16)} · ${network.scope || "local"}`),
       el(
@@ -671,11 +680,7 @@ export async function mount(root, ctx, route) {
 
   function renderDetailLoading() {
     detailHost.replaceChildren(
-      el(
-        "div",
-        { style: { display: "grid", placeItems: "center", padding: "32px 12px" } },
-        loadingBlock("正在读取网络详情…"),
-      ),
+      el("div", { class: "cm-loading-host", style: { paddingBlock: "32px" } }, loadingBlock("正在读取网络详情…")),
     );
   }
 

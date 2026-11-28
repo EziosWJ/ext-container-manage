@@ -844,7 +844,11 @@ export function buttonBusy(btn, busy, busyLabel = "处理中…") {
     }
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
-    btn.replaceChildren(spinner(13), el("span", { class: "cm-btn-label" }, busyLabel));
+    const busyNodes = [spinner(13)];
+    if (busyLabel !== null && busyLabel !== undefined && String(busyLabel) !== "") {
+      busyNodes.push(el("span", { class: "cm-btn-label" }, busyLabel));
+    }
+    btn.replaceChildren(...busyNodes);
     return btn;
   }
   btn.removeAttribute("aria-busy");
@@ -893,7 +897,7 @@ export function chips(values = [], opts = {}) {
           title: `复制 ${label}`,
           "aria-label": `复制 ${label}`,
         },
-        label,
+        el("span", { class: "cm-chip-text" }, label),
       );
       btn.addEventListener("click", async () => {
         const ok = await writeClipboard(label);
@@ -903,7 +907,13 @@ export function chips(values = [], opts = {}) {
       root.append(btn);
       return;
     }
-    root.append(el("span", { class: cls("cm-chip", opts.mono && "cm-mono") }, isNode(value) ? value : el("span", { class: "cm-chip-text" }, label)));
+    root.append(
+      el(
+        "span",
+        { class: cls("cm-chip", opts.mono && "cm-mono"), title: label || undefined },
+        isNode(value) ? value : el("span", { class: "cm-chip-text" }, label),
+      ),
+    );
   });
   if (list.length > limit) {
     root.append(

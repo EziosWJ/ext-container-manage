@@ -461,13 +461,7 @@ export async function mountPods(root, ctx, route) {
     toolbarHost.replaceChildren();
     mainHost.replaceChildren();
     if (loading) {
-      mainHost.append(
-        el(
-          "div",
-          { style: { display: "grid", flex: "1 1 auto", placeItems: "center", padding: "24px" } },
-          loadingBlock("正在读取 Pod 列表…"),
-        ),
-      );
+      mainHost.append(el("div", { class: "cm-loading-host" }, loadingBlock("正在读取 Pod 列表…")));
       return;
     }
     if (error) {
@@ -662,15 +656,30 @@ export async function mountPods(root, ctx, route) {
 
   function detailHeader(pod) {
     const stacked = split.root.dataset.stacked === "true";
+    const closeBtn = button("", {
+      variant: "ghost",
+      icon: "x",
+      compact: true,
+      className: "cm-detail-close",
+      ariaLabel: "关闭 Pod 详情",
+      title: "关闭详情",
+      onClick: () => {
+        selectedId = null;
+        detail = null;
+        split.setDetailOpen(false);
+        renderTable({ keepScroll: true });
+      },
+    });
     return el(
       "div",
-      { class: "cm-detail-header", style: { margin: "-12px -12px 0", marginBlockEnd: "-2px" } },
+      { class: "cm-detail-header" },
       el(
         "div",
         { class: "cm-detail-header-row" },
         stacked ? null : el("h2", { class: "cm-detail-title cm-mono" }, pod.name),
         badge(statusLabel(pod.state), statusTone(pod.state), { dot: true }),
         badge(`${podMemberCount(pod)} 个成员`, "neutral", { title: "不含 infra 容器" }),
+        closeBtn,
       ),
       el("div", { class: "cm-detail-sub" }, `${pod.network || "podman"} · ${shortId(pod.id, 16)}`),
       el("div", { class: "cm-detail-actions" }, ...actionButtons(pod)),
@@ -808,11 +817,7 @@ export async function mountPods(root, ctx, route) {
       detail = null;
       split.setDetailOpen(true);
       detailHost.replaceChildren(
-        el(
-          "div",
-          { style: { display: "grid", placeItems: "center", padding: "32px 12px" } },
-          loadingBlock("正在读取 Pod 详情…"),
-        ),
+        el("div", { class: "cm-loading-host", style: { paddingBlock: "32px" } }, loadingBlock("正在读取 Pod 详情…")),
       );
     }
     try {
@@ -1369,13 +1374,7 @@ export async function mountQuadlet(root, ctx, route) {
     mainHost.replaceChildren();
     if (loading) {
       consoleApi.root.hidden = true;
-      mainHost.append(
-        el(
-          "div",
-          { style: { display: "grid", flex: "1 1 auto", placeItems: "center", padding: "24px" } },
-          loadingBlock("正在读取 Quadlet 单元…"),
-        ),
-      );
+      mainHost.append(el("div", { class: "cm-loading-host" }, loadingBlock("正在读取 Quadlet 单元…")));
       return;
     }
     if (error) {

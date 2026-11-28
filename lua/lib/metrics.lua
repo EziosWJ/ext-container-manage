@@ -9,6 +9,7 @@ local CONTAINER_LIMIT = 20
 local engine_buffers = {}
 local container_buffers = {}
 local df_cache = {}
+local stats_cache = {}
 
 local function key_of(id)
   if id == nil then return "" end
@@ -89,6 +90,27 @@ function M.invalidate_df(engineId)
     df_cache = {}
   else
     df_cache[key_of(engineId)] = nil
+  end
+end
+
+function M.get_last_stats(engineId)
+  local cached = stats_cache[key_of(engineId)]
+  if not cached then return nil end
+  return cached.data
+end
+
+function M.set_last_stats(engineId, data)
+  stats_cache[key_of(engineId)] = {
+    at = os.time(),
+    data = data,
+  }
+end
+
+function M.invalidate_stats(engineId)
+  if engineId == nil then
+    stats_cache = {}
+  else
+    stats_cache[key_of(engineId)] = nil
   end
 end
 

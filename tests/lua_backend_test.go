@@ -132,12 +132,14 @@ type harness struct {
 	api      string
 	events   string
 	stateDir string
+	dataDir  string
 }
 
 func newHarness(t *testing.T, mode string) *harness {
 	t.Helper()
 
 	stateDir := t.TempDir()
+	dataDir := t.TempDir()
 	binDir := writeMockBinaries(t, mode, stateDir)
 	t.Setenv("PATH", binDir)
 
@@ -145,7 +147,7 @@ func newHarness(t *testing.T, mode string) *harness {
 	t.Cleanup(cancel)
 
 	h, err := host.Open(ctx, host.Options{
-		DataDir: t.TempDir(),
+		DataDir: dataDir,
 		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	if err != nil {
@@ -174,6 +176,7 @@ func newHarness(t *testing.T, mode string) *harness {
 		api:      plugin.APIPath,
 		events:   plugin.EventsPath,
 		stateDir: stateDir,
+		dataDir:  dataDir,
 	}
 }
 
@@ -225,6 +228,9 @@ func (h *harness) do(method, path string, payload any) *apiResp {
 func (h *harness) get(path string) *apiResp { return h.do(http.MethodGet, path, nil) }
 func (h *harness) post(path string, body any) *apiResp {
 	return h.do(http.MethodPost, path, body)
+}
+func (h *harness) put(path string, body any) *apiResp {
+	return h.do(http.MethodPut, path, body)
 }
 func (h *harness) delete(path string) *apiResp { return h.do(http.MethodDelete, path, nil) }
 
@@ -461,7 +467,7 @@ func writeMockBinaries(t *testing.T, mode, stateDir string) string {
 	case "permission_denied":
 		writeScript("docker", dockerFailureScript("Got permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock"))
 		return binDir
-	case "docker", "dual", "sudo_ok", "sudo_fail":
+	case "docker", "dual", "both", "sudo_ok", "sudo_fail":
 		// Supported modes, handled below.
 	default:
 		t.Fatalf("unknown mock mode %q", mode)
@@ -470,7 +476,7 @@ func writeMockBinaries(t *testing.T, mode, stateDir string) string {
 	writeDockerData(t, writeState)
 	writeScript("docker", dockerScript)
 
-	if mode == "dual" {
+	if mode == "dual" || mode == "both" {
 		writePodmanData(t, writeState)
 		writeScript("podman", podmanScript)
 	}
@@ -559,12 +565,127 @@ emit_inspect() {
   printf ']'
 }
 
+compose_cmd() {
+  proj=""
+  config=""
+  envfile=""
+  project_dir=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --project-directory) project_dir="$2"; shift 2 ;;
+      --project-directory=*) project_dir="${1#*=}"; shift ;;
+      --project-name) proj="$2"; shift 2 ;;
+      -p) proj="$2"; shift 2 ;;
+      --file) config="$2"; shift 2 ;;
+      -f) config="$2"; shift 2 ;;
+      --file=*) config="${1#*=}"; shift ;;
+      -f=*) config="${1#*=}"; shift ;;
+      --env-file) envfile="$2"; shift 2 ;;
+      --env-file=*) envfile="${1#*=}"; shift ;;
+      --) shift; break ;;
+      -*) shift ;;
+      *) break ;;
+    esac
+  done
+  action="$1"
+  if [ $# -gt 0 ]; then shift; fi
+
+  if [ "$action" = "version" ]; then
+    printf '%s\n' '2.40.3'
+    return 0
+  fi
+
+  if [ "$action" = "ls" ]; then
+    if [ -f "$D/compose_ls.json" ]; then
+      "$CAT" "$D/compose_ls.json"
+    else
+      printf '%s\n' '[]'
+    fi
+    return 0
+  fi
+
+  if [ "$action" = "ps" ]; then
+    if [ -f "$D/compose_ps.json" ]; then
+      "$CAT" "$D/compose_ps.json"
+    else
+      printf '%s\n' '[]'
+    fi
+    return 0
+  fi
+
+  if [ "$action" = "config" ]; then
+    content=""
+    if [ -n "$config" ] && [ -f "$config" ]; then
+      content=$("$CAT" "$config")
+    fi
+    case "$content" in
+      *INVALID_YAML*|*"[bad"*)
+        printf '%s\n' "validating $config: line 2: invalid compose yaml" >&2
+        return 1
+        ;;
+    esac
+    printf '%s\n' '{"services":{"web":{"image":"nginx:1.27-alpine","ports":[{"target":80,"published":"8080","protocol":"tcp"}]}}}'
+    return 0
+  fi
+
+  if [ "$proj" = "fail-stack" ]; then
+    printf '%s\n' 'error response from daemon: port is already allocated' >&2
+    return 1
+  fi
+
+  case "$action" in
+    up)
+      printf '%s\n' "Network ${proj}_default  Created"
+      printf '%s\n' "Container ${proj}-web-1  Creating"
+      printf '%s\n' "Container ${proj}-web-1  Started"
+      ;;
+    down|remove)
+      printf '%s\n' "Container ${proj}-web-1  Stopping"
+      printf '%s\n' "Container ${proj}-web-1  Removed"
+      printf '%s\n' "Network ${proj}_default  Removed"
+      ;;
+    restart)
+      printf '%s\n' "Container ${proj}-web-1  Restarting"
+      printf '%s\n' "Container ${proj}-web-1  Started"
+      ;;
+    pull)
+      printf '%s\n' "web Pulling"
+      printf '%s\n' "web Pulled"
+      ;;
+  esac
+  return 0
+}
+
 case "$sub" in
   info) "$CAT" "$D/docker_info.json" ;;
   version) "$CAT" "$D/docker_version.json" ;;
-  compose) printf '%s\n' '2.40.3' ;;
+  compose) compose_cmd "$@" ;;
   ps) "$CAT" "$D/docker_ps.ndjson" ;;
-  images) "$CAT" "$D/docker_images.ndjson" ;;
+  images) "$CAT" "$D/docker_images.ndjson"; if [ -f "$D/pulled_images.ndjson" ]; then "$CAT" "$D/pulled_images.ndjson"; fi ;;
+  pull)
+    ref="$1"
+    case "$ref" in
+      *slow-cancel*)
+        printf '%s' "$$" > "$D/pull.pid"
+        printf '%s\n' '111111111111: Pulling fs layer'
+        while true; do "$SLEEP" 0.2 || exit 0; done ;;
+      *not-found-img*)
+        printf '%s\n' 'Error response from daemon: pull access denied for not-found-img, repository does not exist' >&2
+        exit 1 ;;
+    esac
+    printf '%s\n' 'Using default tag: latest'
+    printf '%s\n' 'latest: Pulling from library/nginx'
+    printf '%s\n' 'aaaaaaaaaaaa: Pulling fs layer'
+    printf '%s\n' 'bbbbbbbbbbbb: Pulling fs layer'
+    printf '%s\n' 'aaaaaaaaaaaa: Downloading 5.0MB/10.0MB'
+    printf '%s\n' 'aaaaaaaaaaaa: Download complete'
+    printf '%s\n' 'aaaaaaaaaaaa: Extracting 10.0MB/10.0MB'
+    printf '%s\n' 'aaaaaaaaaaaa: Pull complete'
+    printf '%s\n' 'bbbbbbbbbbbb: Already exists'
+    printf '%s\n' 'Digest: sha256:1111111111111111111111111111111111111111111111111111111111111111'
+    printf '%s\n' 'Status: Downloaded newer image for nginx:latest'
+    printf '%s\n' '{"ID":"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","Repository":"nginx","Tag":"1.27-alpine","Digest":"sha256:6666666666666666666666666666666666666666666666666666666666666666","Size":"142MB","CreatedAt":"2026-11-28 00:00:00 +0800 CST","Architecture":"amd64","Os":"linux"}' >> "$D/pulled_images.ndjson"
+    exit 0 ;;
   system) "$CAT" "$D/docker_df.ndjson" ;;
   stats)
     prev=""
@@ -702,12 +823,110 @@ emit_inspect() {
   printf ']'
 }
 
+compose_cmd() {
+  proj=""
+  config=""
+  envfile=""
+  project_dir=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --project-directory) project_dir="$2"; shift 2 ;;
+      --project-directory=*) project_dir="${1#*=}"; shift ;;
+      --project-name) proj="$2"; shift 2 ;;
+      -p) proj="$2"; shift 2 ;;
+      --file) config="$2"; shift 2 ;;
+      -f) config="$2"; shift 2 ;;
+      --file=*) config="${1#*=}"; shift ;;
+      -f=*) config="${1#*=}"; shift ;;
+      --env-file) envfile="$2"; shift 2 ;;
+      --env-file=*) envfile="${1#*=}"; shift ;;
+      --) shift; break ;;
+      -*) shift ;;
+      *) break ;;
+    esac
+  done
+  action="$1"
+  if [ $# -gt 0 ]; then shift; fi
+
+  if [ "$action" = "version" ]; then
+    printf '%s\n' 'podman-compose version 1.3.0'
+    return 0
+  fi
+
+  if [ "$action" = "ls" ]; then
+    if [ -f "$D/compose_ls.json" ]; then
+      "$CAT" "$D/compose_ls.json"
+    else
+      printf '%s\n' '[]'
+    fi
+    return 0
+  fi
+
+  if [ "$action" = "ps" ]; then
+    if [ -f "$D/compose_ps.json" ]; then
+      "$CAT" "$D/compose_ps.json"
+    else
+      printf '%s\n' '[]'
+    fi
+    return 0
+  fi
+
+  if [ "$action" = "config" ]; then
+    content=""
+    if [ -n "$config" ] && [ -f "$config" ]; then
+      content=$("$CAT" "$config")
+    fi
+    case "$content" in
+      *INVALID_YAML*|*"[bad"*)
+        printf '%s\n' "validating $config: line 2: invalid compose yaml" >&2
+        return 1
+        ;;
+    esac
+    printf '%s\n' '{"services":{"web":{"image":"nginx:1.27-alpine","ports":[{"target":80,"published":"8080","protocol":"tcp"}]}}}'
+    return 0
+  fi
+
+  if [ "$proj" = "fail-stack" ]; then
+    printf '%s\n' 'error response from daemon: port is already allocated' >&2
+    return 1
+  fi
+
+  case "$action" in
+    up)
+      printf '%s\n' "Network ${proj}_default  Created"
+      printf '%s\n' "Container ${proj}-web-1  Creating"
+      printf '%s\n' "Container ${proj}-web-1  Started"
+      ;;
+    down|remove)
+      printf '%s\n' "Container ${proj}-web-1  Stopping"
+      printf '%s\n' "Container ${proj}-web-1  Removed"
+      printf '%s\n' "Network ${proj}_default  Removed"
+      ;;
+    restart)
+      printf '%s\n' "Container ${proj}-web-1  Restarting"
+      printf '%s\n' "Container ${proj}-web-1  Started"
+      ;;
+    pull)
+      printf '%s\n' "web Pulling"
+      printf '%s\n' "web Pulled"
+      ;;
+  esac
+  return 0
+}
+
 case "$sub" in
   info) "$CAT" "$D/podman_info.json" ;;
   version) "$CAT" "$D/podman_version.json" ;;
-  compose) printf '%s\n' 'podman-compose version 1.3.0' ;;
+  compose) compose_cmd "$@" ;;
   ps) "$CAT" "$D/podman_ps.json" ;;
   images) "$CAT" "$D/podman_images.json" ;;
+  pull)
+    printf '%s\n' 'Trying to pull docker.io/library/nginx:latest...'
+    printf '%s\n' 'Getting image source signatures'
+    printf '%s\n' 'Copying blob sha256:cccccccccccc1111111111111111111111111111111111111111111111111111 done'
+    printf '%s\n' 'Copying config sha256:dddddddddddd2222222222222222222222222222222222222222222222222222 done'
+    printf '%s\n' 'Writing manifest to image destination'
+    exit 0 ;;
   system) "$CAT" "$D/podman_df.json" ;;
   stats)
     prev=""
@@ -1385,14 +1604,21 @@ func TestDocker29FullLifecycle(t *testing.T) {
 		t.Fatalf("custom socketPath was not forwarded:\n%s", h.calls())
 	}
 
-	// --- Phase 2 / 3 stubs --------------------------------------------------
-	for _, path := range []string{"/compose", "/pods", "/quadlets"} {
+	// --- Phase 2 (implemented) / Phase 3 stubs ------------------------------
+	// Compose is implemented in Phase 2; projects discovered from the configured
+	// working directory are environment-dependent, so only assert the shape.
+	h.get("/compose").expect(200).arrVal(t)
+	for _, path := range []string{"/pods", "/quadlets"} {
 		list := h.get(path).expect(200).arrVal(t)
 		if len(list) != 0 {
 			t.Fatalf("%s: want empty list, got %v", path, list)
 		}
 	}
-	for _, path := range []string{"/compose", "/pods", "/registries", "/streams/images/pull"} {
+	for _, path := range []string{"/compose", "/streams/images/pull"} {
+		resp := h.post(path, map[string]any{}).expect(400).mapVal(t)
+		wantStr(t, resp, "code", "VALIDATION_ERROR")
+	}
+	for _, path := range []string{"/pods", "/registries", "/quadlets/reload"} {
 		resp := h.post(path, map[string]any{}).expect(501).mapVal(t)
 		wantStr(t, resp, "code", "NOT_IMPLEMENTED")
 	}
@@ -1730,5 +1956,527 @@ func (h *harness) readStreamPID(t *testing.T, path string) int {
 			t.Fatalf("stream pid file %s never appeared", path)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// collectStreamEvents drains stream:chunk events for streamID until its
+// stream:end arrives, returning the chunks plus the end payload. Events for
+// other streams (or unrelated host events) are skipped.
+func (h *harness) collectStreamEvents(t *testing.T, ctx context.Context, conn *websocket.Conn, streamID string) ([]map[string]any, map[string]any) {
+	t.Helper()
+
+	deadline := time.Now().Add(15 * time.Second)
+	chunks := []map[string]any{}
+
+	for {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for stream %q to end", streamID)
+		}
+		readCtx, cancel := context.WithDeadline(ctx, deadline)
+		_, data, err := conn.Read(readCtx)
+		cancel()
+		if err != nil {
+			t.Fatalf("reading events for stream %q: %v", streamID, err)
+		}
+
+		var envelope struct {
+			Event string          `json:"event"`
+			Data  json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(envelope.Data, &payload); err != nil {
+			continue
+		}
+		if id, _ := payload["streamId"].(string); id != streamID {
+			continue
+		}
+
+		switch envelope.Event {
+		case "stream:chunk":
+			chunks = append(chunks, payload)
+		case "stream:end":
+			return chunks, payload
+		}
+	}
+}
+
+// chunksWithLayers reports whether any chunk parsed a non-empty layer list
+// while reporting forward progress.
+func chunksWithLayers(t *testing.T, chunks []map[string]any) bool {
+	t.Helper()
+	for _, chunk := range chunks {
+		layers, ok := chunk["layers"].([]any)
+		if !ok || len(layers) == 0 {
+			continue
+		}
+		if percent, ok := chunk["percent"].(float64); ok && percent > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------------------
+// Test 5: Compose managed and external project lifecycle
+// ---------------------------------------------------------------------------
+
+func TestComposeManagedAndExternalLifecycle(t *testing.T) {
+	h := newHarness(t, "docker")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	managedRoot := filepath.Join(t.TempDir(), "managed-compose")
+	savedSettings := h.post("/settings", map[string]any{
+		"composeWorkingDir": managedRoot,
+	}).expect(200).mapVal(t)
+	wantStr(t, savedSettings, "composeWorkingDir", managedRoot)
+
+	// --- managed create + list + detail + overview count --------------------
+	created := h.post("/compose", map[string]any{
+		"name":     "web-stack",
+		"template": "nginx",
+	}).expect(200).mapVal(t)
+	wantBool(t, created, "managed", true)
+	wantStr(t, created, "source", "managed")
+	wantStr(t, created, "configFile", "compose.yaml")
+	if !strings.Contains(strField(t, created, "yaml"), "nginx") {
+		t.Fatalf("created compose yaml does not reference nginx: %v", created["yaml"])
+	}
+
+	managedConfig := filepath.Join(managedRoot, "web-stack", "compose.yaml")
+	if _, err := os.Stat(managedConfig); err != nil {
+		t.Fatalf("managed compose.yaml was not written: %v", err)
+	}
+
+	list := h.get("/compose").expect(200).arrVal(t)
+	findIn(t, list, "name", "web-stack")
+
+	detail := h.get("/compose/web-stack").expect(200).mapVal(t)
+	wantBool(t, detail, "managed", true)
+	wantStr(t, detail, "source", "managed")
+	wantStr(t, detail, "configFile", "compose.yaml")
+
+	overview := h.get("/overview").expect(200).mapVal(t)
+	if got := numField(t, mapField(t, overview, "counts"), "composeTotal"); got < 1 {
+		t.Fatalf("overview counts.composeTotal: want >= 1, got %v", got)
+	}
+
+	// --- validate: valid / missing required env / invalid yaml --------------
+	validYAML := "services:\n  web:\n    image: nginx:1.27-alpine\n    ports:\n      - \"8080:80\"\n    environment:\n      TZ: ${TZ}\n"
+
+	valid := h.post("/compose/web-stack/validate", map[string]any{
+		"yaml": validYAML,
+		"env":  "TZ=UTC\n",
+	}).expect(200).mapVal(t)
+	wantBool(t, valid, "ok", true)
+	if got := len(arrField(t, valid, "services")); got == 0 {
+		t.Fatalf("validate: want non-empty services, got %v", valid["services"])
+	}
+	foundTZ := false
+	for _, ref := range arrField(t, valid, "envRefs") {
+		if name, ok := ref.(string); ok && name == "TZ" {
+			foundTZ = true
+		}
+	}
+	if !foundTZ {
+		t.Fatalf("validate envRefs: want TZ, got %v", valid["envRefs"])
+	}
+
+	missingEnv := h.post("/compose/web-stack/validate", map[string]any{
+		"yaml": "services:\n  web:\n    image: nginx\n    environment:\n      SECRET: ${REQ_SECRET:?missing}\n",
+		"env":  "",
+	}).expect(200).mapVal(t)
+	wantBool(t, missingEnv, "ok", false)
+	if got := len(arrField(t, missingEnv, "errors")); got == 0 {
+		t.Fatalf("validate missing required env: want errors, got %v", missingEnv["errors"])
+	}
+
+	invalidYAML := h.post("/compose/web-stack/validate", map[string]any{
+		"yaml": "services:\n  web:\n    image: nginx:1.27-alpine\n    INVALID_YAML: true\n",
+	}).expect(200).mapVal(t)
+	wantBool(t, invalidYAML, "ok", false)
+	invalidErrors := arrField(t, invalidYAML, "errors")
+	foundLine := false
+	for _, item := range invalidErrors {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if line, ok := entry["line"].(float64); ok && int(line) == 2 {
+			foundLine = true
+		}
+	}
+	if !foundLine {
+		t.Fatalf("invalid yaml validation errors: want line 2, got %v", invalidErrors)
+	}
+
+	// Validation sandboxes (including their .env) must not survive the call.
+	var leftovers []string
+	if err := filepath.Walk(h.dataDir, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr == nil && info.IsDir() && strings.HasPrefix(info.Name(), "compose-validate-") {
+			leftovers = append(leftovers, path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("scan validation temp dirs: %v", err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("validation left temporary directories behind: %v", leftovers)
+	}
+
+	// --- save files ---------------------------------------------------------
+	updatedYAML := "services:\n  web:\n    image: nginx:1.27-alpine\n    ports:\n      - \"9090:80\"\n    environment:\n      TZ: ${TZ}\n"
+	h.put("/compose/web-stack/files", map[string]any{
+		"yaml": updatedYAML,
+		"env":  "TZ=UTC\n",
+	}).expect(200)
+
+	if data, err := os.ReadFile(managedConfig); err != nil || string(data) != updatedYAML {
+		t.Fatalf("managed compose.yaml not updated (err=%v): %q", err, data)
+	}
+	if data, err := os.ReadFile(filepath.Join(managedRoot, "web-stack", ".env")); err != nil || string(data) != "TZ=UTC\n" {
+		t.Fatalf("managed .env not updated (err=%v): %q", err, data)
+	}
+
+	// --- streaming actions: up, then remove with volumes --------------------
+	conn := h.dialEvents(ctx)
+	defer conn.Close(websocket.StatusNormalClosure, "done")
+
+	upStart := h.post("/streams/compose/start", map[string]any{
+		"name":   "web-stack",
+		"action": "up",
+	}).expect(200).mapVal(t)
+	upID := strField(t, upStart, "streamId")
+	upChunk := h.waitEvent(t, ctx, conn, "stream:chunk", func(payload map[string]any) bool {
+		return payload["streamId"] == upID
+	})
+	if chunk, _ := upChunk["chunk"].(string); !strings.Contains(chunk, "web-stack") {
+		t.Fatalf("compose up chunk does not contain the project progress output: %q", chunk)
+	}
+	upEnd := h.waitEvent(t, ctx, conn, "stream:end", func(payload map[string]any) bool {
+		return payload["streamId"] == upID
+	})
+	wantBool(t, upEnd, "ok", true)
+
+	removeStart := h.post("/streams/compose/start", map[string]any{
+		"name":          "web-stack",
+		"action":        "remove",
+		"removeVolumes": true,
+	}).expect(200).mapVal(t)
+	removeID := strField(t, removeStart, "streamId")
+	removeEnd := h.waitEvent(t, ctx, conn, "stream:end", func(payload map[string]any) bool {
+		return payload["streamId"] == removeID
+	})
+	wantBool(t, removeEnd, "ok", true)
+
+	if !strings.Contains(h.calls(), "--volumes") {
+		t.Fatalf("compose remove did not pass --volumes:\n%s", h.calls())
+	}
+	if _, err := os.Stat(filepath.Join(managedRoot, "web-stack")); !os.IsNotExist(err) {
+		t.Fatalf("managed project directory still exists after remove (err=%v)", err)
+	}
+
+	// --- external path import + in-place save + safe removal ----------------
+	extDir := filepath.Join(t.TempDir(), "ext-caddy")
+	if err := os.MkdirAll(extDir, 0o755); err != nil {
+		t.Fatalf("create external compose dir: %v", err)
+	}
+	extConfig := filepath.Join(extDir, "docker-compose.yml")
+	extYAML := "services:\n  caddy:\n    image: caddy:2-alpine\n    ports:\n      - \"8080:80\"\n"
+	if err := os.WriteFile(extConfig, []byte(extYAML), 0o644); err != nil {
+		t.Fatalf("write external compose file: %v", err)
+	}
+	extEnv := filepath.Join(extDir, ".env")
+	if err := os.WriteFile(extEnv, []byte("TZ=UTC\n"), 0o600); err != nil {
+		t.Fatalf("write external .env: %v", err)
+	}
+
+	imported := h.post("/compose/import", map[string]any{
+		"name": "ext-caddy",
+		"mode": "path",
+		"path": extDir,
+	}).expect(200).mapVal(t)
+	wantBool(t, imported, "managed", false)
+	wantStr(t, imported, "source", "external")
+	wantStr(t, imported, "configFile", "docker-compose.yml")
+	wantStr(t, imported, "workingDir", extDir)
+
+	extUpdated := "services:\n  caddy:\n    image: caddy:2-alpine\n    ports:\n      - \"9090:80\"\n"
+	h.put("/compose/ext-caddy/files", map[string]any{
+		"yaml": extUpdated,
+		"env":  "TZ=Asia/Shanghai\n",
+	}).expect(200)
+
+	if data, err := os.ReadFile(extConfig); err != nil || string(data) != extUpdated {
+		t.Fatalf("external docker-compose.yml not updated in place (err=%v): %q", err, data)
+	}
+	if data, err := os.ReadFile(extEnv); err != nil || string(data) != "TZ=Asia/Shanghai\n" {
+		t.Fatalf("external .env not updated in place (err=%v): %q", err, data)
+	}
+	if _, err := os.Stat(filepath.Join(managedRoot, "ext-caddy", "compose.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("external import must not create a managed compose.yaml copy (err=%v)", err)
+	}
+
+	traversal := h.post("/compose/import", map[string]any{
+		"name": "bad",
+		"mode": "path",
+		"path": "/tmp/../etc",
+	}).expect(400).mapVal(t)
+	wantStr(t, traversal, "code", "VALIDATION_ERROR")
+
+	extRemoveStart := h.post("/streams/compose/start", map[string]any{
+		"name":          "ext-caddy",
+		"action":        "remove",
+		"removeVolumes": false,
+	}).expect(200).mapVal(t)
+	extRemoveID := strField(t, extRemoveStart, "streamId")
+	extRemoveEnd := h.waitEvent(t, ctx, conn, "stream:end", func(payload map[string]any) bool {
+		return payload["streamId"] == extRemoveID
+	})
+	wantBool(t, extRemoveEnd, "ok", true)
+
+	// CRITICAL: removing an external project unbinds it but never touches the
+	// user's files on disk.
+	if _, err := os.Stat(extConfig); err != nil {
+		t.Fatalf("CRITICAL: external compose file was deleted: %v", err)
+	}
+	h.get("/compose/ext-caddy").expect(404)
+}
+
+// ---------------------------------------------------------------------------
+// Test 6: Compose on the Podman engine
+// ---------------------------------------------------------------------------
+
+func TestComposePodmanDualEngine(t *testing.T) {
+	h := newHarness(t, "both")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	switched := h.post("/engines/podman-rootless/switch", nil).expect(200).mapVal(t)
+	wantStr(t, switched, "engineId", "podman-rootless")
+
+	workingDir := filepath.Join(t.TempDir(), "podman-compose")
+	h.post("/settings", map[string]any{"composeWorkingDir": workingDir}).expect(200)
+
+	created := h.post("/compose", map[string]any{
+		"name":     "pod-stack",
+		"template": "nginx",
+	}).expect(200).mapVal(t)
+	wantBool(t, created, "managed", true)
+	wantStr(t, created, "source", "managed")
+
+	validYAML := "services:\n  web:\n    image: nginx:1.27-alpine\n    ports:\n      - \"8080:80\"\n    environment:\n      TZ: ${TZ}\n"
+	validated := h.post("/compose/pod-stack/validate", map[string]any{
+		"yaml": validYAML,
+		"env":  "TZ=UTC\n",
+	}).expect(200).mapVal(t)
+	wantBool(t, validated, "ok", true)
+
+	conn := h.dialEvents(ctx)
+	defer conn.Close(websocket.StatusNormalClosure, "done")
+
+	started := h.post("/streams/compose/start", map[string]any{
+		"name":   "pod-stack",
+		"action": "up",
+	}).expect(200).mapVal(t)
+	streamID := strField(t, started, "streamId")
+	h.waitEvent(t, ctx, conn, "stream:chunk", func(payload map[string]any) bool {
+		return payload["streamId"] == streamID
+	})
+	end := h.waitEvent(t, ctx, conn, "stream:end", func(payload map[string]any) bool {
+		return payload["streamId"] == streamID
+	})
+	wantBool(t, end, "ok", true)
+
+	if !strings.Contains(h.calls(), "podman compose") {
+		t.Fatalf("compose action did not use the podman driver:\n%s", h.calls())
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Test 7: image pull streaming, failure classification and cancellation
+// ---------------------------------------------------------------------------
+
+func TestImagePullStreamingAndCancel(t *testing.T) {
+	h := newHarness(t, "docker")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	conn := h.dialEvents(ctx)
+	defer conn.Close(websocket.StatusNormalClosure, "done")
+
+	// --- Docker multi-layer pull -------------------------------------------
+	pullStart := h.post("/streams/images/pull", map[string]any{
+		"reference": "nginx:1.27-alpine",
+		"registry":  "docker.io",
+	}).expect(200).mapVal(t)
+	pullID := strField(t, pullStart, "streamId")
+
+	chunks, pullEnd := h.collectStreamEvents(t, ctx, conn, pullID)
+	wantBool(t, pullEnd, "ok", true)
+	if len(chunks) == 0 {
+		t.Fatalf("docker pull: no stream:chunk events received")
+	}
+	if !chunksWithLayers(t, chunks) {
+		t.Fatalf("docker pull: no chunk produced parsed layers with progress: %v", chunks)
+	}
+
+	result := asMap(t, pullEnd["result"], "pull result")
+	if got := len(arrField(t, result, "layers")); got == 0 {
+		t.Fatalf("docker pull result.layers: want non-empty, got %v", result["layers"])
+	}
+	image := asMap(t, result["image"], "pull result.image")
+	foundTag := false
+	for _, tag := range arrField(t, image, "repoTags") {
+		if value, ok := tag.(string); ok && value == "nginx:1.27-alpine" {
+			foundTag = true
+		}
+	}
+	if !foundTag {
+		t.Fatalf("docker pull result.image: want nginx:1.27-alpine in %v", image["repoTags"])
+	}
+
+	// --- pull failure classification ---------------------------------------
+	failStart := h.post("/streams/images/pull", map[string]any{
+		"reference": "not-found-img:v1",
+	}).expect(200).mapVal(t)
+	failID := strField(t, failStart, "streamId")
+	failEnd := h.waitEvent(t, ctx, conn, "stream:end", func(payload map[string]any) bool {
+		return payload["streamId"] == failID
+	})
+	wantBool(t, failEnd, "ok", false)
+	switch value := failEnd["error"].(type) {
+	case map[string]any:
+		if message, _ := value["message"].(string); strings.TrimSpace(message) == "" {
+			t.Fatalf("pull failure end.error has no message: %v", value)
+		}
+	case string:
+		if strings.TrimSpace(value) == "" {
+			t.Fatalf("pull failure end.error is empty")
+		}
+	default:
+		t.Fatalf("pull failure end.error missing or unexpected type: %T (%v)", failEnd["error"], failEnd["error"])
+	}
+
+	// --- pull cancellation via POST /streams/{id}/stop ---------------------
+	cancelStart := h.post("/streams/images/pull", map[string]any{
+		"reference": "slow-cancel:latest",
+	}).expect(200).mapVal(t)
+	cancelID := strField(t, cancelStart, "streamId")
+	h.waitEvent(t, ctx, conn, "stream:chunk", func(payload map[string]any) bool {
+		return payload["streamId"] == cancelID
+	})
+
+	stopped := h.post("/streams/"+cancelID+"/stop", nil).expect(200).mapVal(t)
+	wantBool(t, stopped, "ok", true)
+	wantBool(t, stopped, "stopped", true)
+
+	cancelEnd := h.waitEvent(t, ctx, conn, "stream:end", func(payload map[string]any) bool {
+		return payload["streamId"] == cancelID
+	})
+	wantBool(t, cancelEnd, "stopped", true)
+	wantBool(t, cancelEnd, "ok", false)
+
+	// --- Podman pull parsing -----------------------------------------------
+	podmanHarness := newHarness(t, "both")
+	podmanCtx, podmanCancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer podmanCancel()
+
+	podmanSwitch := podmanHarness.post("/engines/podman-rootless/switch", nil).expect(200).mapVal(t)
+	wantStr(t, podmanSwitch, "engineId", "podman-rootless")
+
+	podmanConn := podmanHarness.dialEvents(podmanCtx)
+	defer podmanConn.Close(websocket.StatusNormalClosure, "done")
+
+	podmanPull := podmanHarness.post("/streams/images/pull", map[string]any{
+		"reference": "nginx:1.27-alpine",
+		"registry":  "ghcr.io",
+	}).expect(200).mapVal(t)
+	podmanID := strField(t, podmanPull, "streamId")
+
+	podmanChunks, podmanEnd := podmanHarness.collectStreamEvents(t, podmanCtx, podmanConn, podmanID)
+	wantBool(t, podmanEnd, "ok", true)
+	if !chunksWithLayers(t, podmanChunks) {
+		t.Fatalf("podman pull: no chunk produced parsed Copying blob/config layers: %v", podmanChunks)
+	}
+	if !strings.Contains(podmanHarness.calls(), "ghcr.io/nginx:1.27-alpine") {
+		t.Fatalf("podman pull did not use the requested registry:\n%s", podmanHarness.calls())
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Test 8: overview fast mode and concurrent resource/disk endpoints
+// ---------------------------------------------------------------------------
+
+func TestOverviewFastAndConcurrentEndpoints(t *testing.T) {
+	h := newHarness(t, "docker")
+
+	// --- cold fast overview ------------------------------------------------
+	fastCold := h.get("/overview?fast=1").expect(200).mapVal(t)
+	coldResources := mapField(t, fastCold, "resources")
+	wantBool(t, coldResources, "pending", true)
+	coldDisk := mapField(t, fastCold, "disk")
+	wantBool(t, coldDisk, "pending", true)
+
+	coldCounts := mapField(t, fastCold, "counts")
+	wantNum(t, coldCounts, "containersTotal", 3)
+	wantNum(t, coldCounts, "imagesTotal", 3)
+	wantNum(t, coldCounts, "networksTotal", 3)
+	wantNum(t, coldCounts, "volumesTotal", 2)
+
+	calls := h.calls()
+	for _, forbidden := range []string{
+		"stats --no-stream",
+		"system df",
+		"network inspect",
+		"docker inspect",
+		"version --format json",
+	} {
+		if strings.Contains(calls, forbidden) {
+			t.Fatalf("fast overview unexpectedly invoked %q:\n%s", forbidden, calls)
+		}
+	}
+
+	// --- /overview/resources -----------------------------------------------
+	res := h.get("/overview/resources").expect(200).mapVal(t)
+	wantBool(t, res, "pending", false)
+	if got := len(arrField(t, res, "history")); got != 1 {
+		t.Fatalf("overview/resources history: want 1 sample, got %d", got)
+	}
+	if got := len(arrField(t, res, "topContainers")); got == 0 {
+		t.Fatalf("overview/resources topContainers: want non-empty, got %v", res["topContainers"])
+	}
+	if !strings.Contains(h.calls(), "stats --no-stream") {
+		t.Fatalf("overview/resources did not invoke stats --no-stream:\n%s", h.calls())
+	}
+
+	// --- /overview/disk ----------------------------------------------------
+	disk := h.get("/overview/disk").expect(200).mapVal(t)
+	wantBool(t, disk, "pending", false)
+	if got := numField(t, disk, "totalBytes"); got <= 0 {
+		t.Fatalf("overview/disk totalBytes: want > 0, got %v", got)
+	}
+	wantNum(t, disk, "volumesUnused", 1)
+	if !strings.Contains(h.calls(), "system df") {
+		t.Fatalf("overview/disk did not invoke system df:\n%s", h.calls())
+	}
+
+	// --- warm fast overview (df cache hit + last-stats cache) --------------
+	fastWarm := h.get("/overview?fast=1").expect(200).mapVal(t)
+	warmDisk := mapField(t, fastWarm, "disk")
+	wantBool(t, warmDisk, "pending", false)
+
+	warmCounts := mapField(t, fastWarm, "counts")
+	wantNum(t, warmCounts, "volumesUnused", 1)
+
+	warmResources := mapField(t, fastWarm, "resources")
+	if got := len(arrField(t, warmResources, "topContainers")); got == 0 {
+		t.Fatalf("warm fast overview topContainers: want populated from last-stats cache, got %v", warmResources["topContainers"])
 	}
 }

@@ -10,6 +10,30 @@ local detect = require("engines.detect")
 
 local M = {}
 
+local last_detect_sig = nil
+
+local function detection_signature(report)
+  if type(report) ~= "table" or type(report.engines) ~= "table" then
+    return ""
+  end
+  local parts = { tostring(report.recommended or "") }
+  for i = 1, #report.engines do
+    local e = report.engines[i]
+    if type(e) == "table" then
+      parts[#parts + 1] = table.concat({
+        tostring(e.id or ""),
+        tostring(e.status or ""),
+        tostring(e.version or ""),
+        tostring(e.cliVersion or ""),
+        tostring(e.composeVersion or ""),
+        tostring(e.socket or ""),
+        tostring(e.active == true),
+      }, "|")
+    end
+  end
+  return table.concat(parts, ";")
+end
+
 -- 这些设置直接影响引擎探测结果，保存后需要立即重新探测。
 local CONNECTION_FIELDS = {
   connectionMode = true,
@@ -145,7 +169,8 @@ function M.save_settings(patch)
     patch = {}
   end
   if touched_connection_settings(patch) then
-    detect.detect(true)
+    local report = detect.detect(true)
+    last_detect_sig = detection_signature(report)
   end
 
   local active = detect.get_active_engine(false)
@@ -158,7 +183,10 @@ function M.save_settings(patch)
 end
 
 function M.get_engine_context()
-  detect.detect(false)
+  local report = detect.detect(false)
+  if last_detect_sig == nil and report then
+    last_detect_sig = detection_signature(report)
+  end
 
   local engines = detect.list_engines(false)
   if type(engines) ~= "table" then
@@ -192,7 +220,7 @@ function M.get_engine_context()
     } or nil,
     notes = build_notes(active),
     settings = { composeWorkingDir = settings.composeWorkingDir },
-    checkedAt = util.iso_now(),
+    checkedAt = (report and report.checkedAt) or util.iso_now(),
   }
 end
 
@@ -202,10 +230,15 @@ end
 
 function M.detect_engines()
   local report = detect.detect(true)
-  host.app.emit("state:changed", {
-    reason = "engines_detected",
-    engineId = report and report.recommended or nil,
-  })
+  local next_sig = detection_signature(report)
+  local changed = last_detect_sig == nil or next_sig ~= last_detect_sig
+  last_detect_sig = next_sig
+  if changed then
+    host.app.emit("state:changed", {
+      reason = "engines_detected",
+      engineId = report and report.recommended or nil,
+    })
+  end
   return report
 end
 

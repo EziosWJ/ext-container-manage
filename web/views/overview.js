@@ -14,6 +14,7 @@ import {
   compactTable,
   metricSparkline,
   diskBar,
+  loadingBlock,
   errorToStateView,
   openDialog,
   checkboxField,
@@ -38,6 +39,13 @@ export async function mount(root, ctx, route) {
 
   const signal = ctx.signal;
   const stopped = () => destroyed || Boolean(signal && signal.aborted);
+
+  let loadSeq = 0;
+  let resourcesSeq = 0;
+  let currentOverview = null;
+  let monitorSlot = null;
+  let diskSlot = null;
+  let refreshingSnapshot = false;
 
   // 窄窗摘要带改为 2×2，避免四列把标签压成省略号。
   let summaryNode = null;
@@ -80,23 +88,35 @@ export async function mount(root, ctx, route) {
         engine ? badge(engine.rootless ? "Rootless" : "Rootful", engine.rootless ? "info" : "neutral") : null,
       );
     }
-    const strip = el("div", { class: "cm-engine-strip", role: "group", "aria-label": "切换容器引擎" });
+    const strip = el("div", {
+      class: "cm-engine-strip",
+      role: "group",
+      "aria-label": "切换容器引擎",
+      style: { alignItems: "stretch" },
+    });
     for (const engine of online) {
-      const option = el("button", {
-        class: "cm-engine-option",
-        type: "button",
-        "aria-pressed": engine.active ? "true" : "false",
-        title: `切换到 ${engine.name} ${engine.version}`,
-      });
-      option.append(
+      const metaText = `${engine.version} · ${engine.rootless ? "Rootless" : "Rootful"}`;
+      const activeBadge = engine.active ? badge("当前", "info") : null;
+      if (activeBadge) activeBadge.style.flex = "none";
+      const option = el(
+        "button",
+        {
+          class: "cm-engine-option",
+          type: "button",
+          "aria-pressed": engine.active ? "true" : "false",
+          title: engine.active
+            ? `当前引擎：${engine.name} ${metaText}`
+            : `切换到 ${engine.name} ${metaText}`,
+          style: { minHeight: "48px" },
+        },
         el("span", { class: "cm-dot", dataset: { tone: "success" } }),
         el(
           "span",
-          { class: "cm-stack", style: { gap: "0", minWidth: "0" } },
-          el("span", { class: "cm-engine-name" }, engine.name),
-          el("span", { class: "cm-caption cm-mono cm-truncate" }, `${engine.version} · ${engine.rootless ? "Rootless" : "Rootful"}`),
+          { class: "cm-stack", style: { gap: "0", minWidth: "0", flex: "1 1 auto" } },
+          el("span", { class: "cm-engine-name cm-truncate" }, engine.name),
+          el("span", { class: "cm-caption cm-mono cm-truncate" }, metaText),
         ),
-        engine.active ? badge("当前", "info") : null,
+        activeBadge,
       );
       option.addEventListener("click", () => void switchEngine(option, engine));
       strip.append(option);
@@ -108,6 +128,7 @@ export async function mount(root, ctx, route) {
     const refreshBtn = button("刷新快照", { variant: "secondary", compact: true, icon: "refresh-cw" });
     refreshBtn.dataset.cmFocus = "refresh";
     refreshBtn.addEventListener("click", () => void refreshSnapshot(refreshBtn));
+    if (refreshingSnapshot) buttonBusy(refreshBtn, true, "刷新中…");
 
     return el(
       "div",
@@ -140,14 +161,17 @@ export async function mount(root, ctx, route) {
     if (caps.pods) capabilityBadges.push(badge("Pods", "neutral", { mono: true }));
     if (caps.quadlet) capabilityBadges.push(badge("Quadlet", "neutral", { mono: true }));
 
+    const engineLabel = `${engine.name || "引擎"}${engine.version ? ` ${engine.version}` : ""}`;
+    const composeText = `Compose ${engine.composeVersion || "未安装"}`;
+
     return el(
       "div",
       {
         class: "cm-row",
         style: {
           flexWrap: "wrap",
-          gap: "4px 14px",
-          padding: "6px 10px",
+          gap: "6px 14px",
+          padding: "7px 12px",
           border: "1px solid var(--cm-border-soft)",
           borderRadius: "var(--godesk-radius-control)",
           background: "var(--godesk-surface)",
@@ -157,15 +181,15 @@ export async function mount(root, ctx, route) {
         "span",
         { class: "cm-row", style: { gap: "6px", minWidth: "0" } },
         el("span", { class: "cm-dot", dataset: { tone: "success" } }),
-        el("span", { class: "cm-truncate", style: { fontWeight: "600" } }, `${engine.name || "引擎"} ${engine.version || ""}`),
+        el("span", { class: "cm-truncate", style: { fontWeight: "600" }, title: engineLabel }, engineLabel),
       ),
-      el("span", { class: "cm-caption" }, `Compose ${engine.composeVersion || "未安装"}`),
+      el("span", { class: "cm-caption", title: composeText }, composeText),
       el(
         "span",
         { class: "cm-row cm-caption", style: { gap: "4px", minWidth: "0" } },
         el(
           "span",
-          { class: "cm-mono cm-truncate", style: { maxWidth: "260px" }, title: engine.socket || "" },
+          { class: "cm-mono cm-truncate", style: { maxWidth: "260px" }, title: engine.socket || "未知 Socket 路径" },
           engine.socket || "—",
         ),
         engine.socket ? copyButton(engine.socket, "复制 Socket 路径") : null,
@@ -182,22 +206,26 @@ export async function mount(root, ctx, route) {
   /* ---------------------------------------------------------------------- */
 
   function summaryCell({ href, title, value, label, trend, trendTone }) {
-    const cell = el("a", {
-      href,
-      title: title || null,
-      style: { display: "block", color: "inherit", textDecoration: "none" },
-    });
     const trendClass = trendTone === "danger"
       ? "cm-summary-trend is-down"
       : trendTone === "success"
         ? "cm-summary-trend is-up"
         : "cm-summary-trend";
-    cell.append(
-      el("span", { class: "cm-summary-value" }, value),
-      el("span", { class: "cm-summary-label" }, label),
-      trend ? el("span", { class: trendClass, style: { display: "block" } }, trend) : null,
+    const trendStyle = { display: "block", marginBlockStart: "2px" };
+    if (trendTone === "warning") trendStyle.color = "var(--godesk-warning)";
+    return el(
+      "a",
+      {
+        href,
+        title: title || null,
+        style: { display: "block", color: "inherit", textDecoration: "none" },
+      },
+      el("span", { class: "cm-summary-value", title: value }, value),
+      el("span", { class: "cm-summary-label", title: label }, label),
+      trend
+        ? el("span", { class: `${trendClass} cm-truncate`, style: trendStyle, title: trend }, trend)
+        : null,
     );
-    return cell;
   }
 
   function summaryStrip(overview) {
@@ -211,8 +239,38 @@ export async function mount(root, ctx, route) {
         : "全部运行中";
     const containersTrendTone = unhealthy > 0 ? "danger" : stoppedCount > 0 ? "warning" : "success";
 
-    const strip = el("div", { class: "cm-summary-strip" });
-    strip.append(
+    const valueRow = el(
+      "span",
+      { class: "cm-summary-value" },
+      el("a", { href: "#/networks", style: { color: "inherit" }, title: "查看网络" }, String(counts.networksTotal || 0)),
+      " / ",
+      el("a", { href: "#/volumes", style: { color: "inherit" }, title: "查看存储卷" }, String(counts.volumesTotal || 0)),
+    );
+    const trendParts = [`未使用卷 ${counts.volumesUnused || 0}`];
+    if (counts.podsTotal) trendParts.push(`Pods ${counts.podsRunning || 0}/${counts.podsTotal}`);
+    const networkTrendText = trendParts.join(" · ");
+    const networkTrendStyle = { display: "block", marginBlockStart: "2px" };
+    if (counts.volumesUnused > 0) networkTrendStyle.color = "var(--godesk-warning)";
+    const networkCell = el(
+      "div",
+      { class: "cm-summary-cell" },
+      valueRow,
+      el("span", { class: "cm-summary-label", title: "网络 / 存储卷" }, "网络 / 存储卷"),
+      el(
+        "span",
+        {
+          class: "cm-summary-trend cm-truncate",
+          style: networkTrendStyle,
+          dataset: { tone: counts.volumesUnused > 0 ? "warning" : "neutral" },
+          title: networkTrendText,
+        },
+        networkTrendText,
+      ),
+    );
+
+    const strip = el(
+      "div",
+      { class: "cm-summary-strip" },
       summaryCell({
         href: unhealthy > 0 ? "#/containers?status=unhealthy" : "#/containers",
         title: "查看容器列表",
@@ -237,27 +295,8 @@ export async function mount(root, ctx, route) {
         trend: `${fmtBytes(counts.imagesSizeBytes || 0)} · 悬空 ${counts.imagesDangling || 0}`,
         trendTone: counts.imagesDangling > 0 ? "warning" : "neutral",
       }),
+      networkCell,
     );
-
-    const networkCell = el("div", { class: "cm-summary-cell" });
-    const valueRow = el("span", { class: "cm-summary-value" });
-    valueRow.append(
-      el("a", { href: "#/networks", style: { color: "inherit" }, title: "查看网络" }, String(counts.networksTotal || 0)),
-      " / ",
-      el("a", { href: "#/volumes", style: { color: "inherit" }, title: "查看存储卷" }, String(counts.volumesTotal || 0)),
-    );
-    const trendParts = [`未使用卷 ${counts.volumesUnused || 0}`];
-    if (counts.podsTotal) trendParts.push(`Pods ${counts.podsRunning || 0}/${counts.podsTotal}`);
-    networkCell.append(
-      valueRow,
-      el("span", { class: "cm-summary-label" }, "网络 / 存储卷"),
-      el("span", {
-        class: "cm-summary-trend",
-        style: { display: "block" },
-        dataset: { tone: counts.volumesUnused > 0 ? "warning" : "neutral" },
-      }, trendParts.join(" · ")),
-    );
-    strip.append(networkCell);
     summaryNode = strip;
     applySummaryLayout();
     return strip;
@@ -273,6 +312,7 @@ export async function mount(root, ctx, route) {
 
   function monitorCard(overview) {
     const resources = overview.resources || {};
+    const pending = Boolean(resources.pending);
     const history = Array.isArray(resources.history) ? resources.history : [];
     const memPercent = resources.memTotalBytes > 0
       ? (resources.memUsedBytes / resources.memTotalBytes) * 100
@@ -280,21 +320,39 @@ export async function mount(root, ctx, route) {
 
     const sampleBtn = button("刷新采样", { variant: "ghost", compact: true, icon: "activity" });
     sampleBtn.dataset.cmFocus = "sample";
-    sampleBtn.addEventListener("click", () => void refreshSnapshot(sampleBtn));
+    sampleBtn.style.flex = "none";
+    sampleBtn.addEventListener("click", () => void refreshResources(sampleBtn));
 
-    const card = el("div", { class: "cm-overview-card" });
+    const monitorCaption = pending
+      ? (history.length > 0 ? `${history.length} 个采样点 · 采样中…` : "采样中…")
+      : `${history.length} 个采样点`;
+
     const head = el(
       "div",
-      { class: "cm-card-head" },
+      {
+        class: "cm-card-head",
+        style: { alignItems: "center", minHeight: "28px", flexWrap: "nowrap" },
+      },
       el(
         "div",
-        { class: "cm-heading-with-help" },
+        { class: "cm-heading-with-help", style: { flex: "none" } },
         el("h3", { class: "cm-card-title" }, "资源占用"),
         helpTip("仅展示当前手动或按需采样得到的快照，不进行后台持续轮询。", "资源占用"),
       ),
-      el("div", { class: "cm-row", style: { gap: "8px" } },
-        el("span", { class: "cm-caption" }, `${history.length} 个采样点`),
-        sampleBtn),
+      el(
+        "div",
+        { class: "cm-row", style: { gap: "8px", minWidth: "0", flex: "1 1 auto", justifyContent: "flex-end" } },
+        el(
+          "span",
+          {
+            class: "cm-caption cm-truncate",
+            style: { minWidth: "0", lineHeight: "1.25rem" },
+            title: monitorCaption,
+          },
+          monitorCaption,
+        ),
+        sampleBtn,
+      ),
     );
 
     const stats = el(
@@ -337,7 +395,7 @@ export async function mount(root, ctx, route) {
         {
           key: "name",
           label: "容器",
-          render: (row) => el("span", { class: "cm-cell-title cm-truncate" }, row.name),
+          render: (row) => el("span", { class: "cm-cell-title cm-truncate", title: row.name }, row.name),
         },
         {
           key: "cpu",
@@ -361,7 +419,9 @@ export async function mount(root, ctx, route) {
       onRowClick: (row) => ctx.navigate(`#/containers/${row.id}`),
     });
 
-    card.append(
+    return el(
+      "div",
+      { class: "cm-overview-card" },
       head,
       el(
         "div",
@@ -372,36 +432,58 @@ export async function mount(root, ctx, route) {
         topTable,
       ),
     );
-    return card;
   }
 
   function diskCard(overview) {
     const disk = overview.disk || { totalBytes: 0, reclaimableBytes: 0, breakdown: [] };
+    const pending = Boolean(disk.pending);
+    const totalBytes = disk.totalBytes || 0;
+    const reclaimableBytes = disk.reclaimableBytes || 0;
     const breakdown = Array.isArray(disk.breakdown) ? disk.breakdown : [];
 
     const pruneBtn = button("清理未使用资源", {
       variant: "danger-ghost",
       compact: true,
       icon: "eraser",
-      disabled: disk.reclaimableBytes <= 0,
-      title: disk.reclaimableBytes > 0 ? `可回收 ${fmtBytes(disk.reclaimableBytes)}` : "没有可回收的资源",
+      disabled: reclaimableBytes <= 0,
+      title: reclaimableBytes > 0 ? `可回收 ${fmtBytes(reclaimableBytes)}` : "没有可回收的资源",
     });
     pruneBtn.dataset.cmFocus = "prune";
-    pruneBtn.addEventListener("click", () => openPruneDialog(overview));
+    pruneBtn.style.flex = "none";
+    pruneBtn.addEventListener("click", () => openPruneDialog(currentOverview || overview));
 
-    const card = el("div", { class: "cm-overview-card" });
+    const diskCaption = pending
+      ? (totalBytes === 0
+        ? "统计中…"
+        : `${fmtBytes(totalBytes)} · 可回收 ${fmtBytes(reclaimableBytes)} · 统计中…`)
+      : `${fmtBytes(totalBytes)} · 可回收 ${fmtBytes(reclaimableBytes)}`;
+
     const head = el(
       "div",
-      { class: "cm-card-head" },
+      {
+        class: "cm-card-head",
+        style: { alignItems: "center", minHeight: "28px", flexWrap: "nowrap" },
+      },
       el(
         "div",
-        { class: "cm-heading-with-help" },
+        { class: "cm-heading-with-help", style: { flex: "none" } },
         el("h3", { class: "cm-card-title" }, "磁盘占用"),
         helpTip("可回收空间包含悬空/未引用镜像、已停止容器的可写层以及未挂载的存储卷。", "磁盘占用"),
       ),
-      el("div", { class: "cm-row", style: { gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" } },
-        el("span", { class: "cm-caption" }, `${fmtBytes(disk.totalBytes)} · 可回收 ${fmtBytes(disk.reclaimableBytes)}`),
-        pruneBtn),
+      el(
+        "div",
+        { class: "cm-row", style: { gap: "8px", minWidth: "0", flex: "1 1 auto", justifyContent: "flex-end" } },
+        el(
+          "span",
+          {
+            class: "cm-caption cm-truncate",
+            style: { minWidth: "0", lineHeight: "1.25rem" },
+            title: diskCaption,
+          },
+          diskCaption,
+        ),
+        pruneBtn,
+      ),
     );
 
     const bar = diskBar({
@@ -435,8 +517,12 @@ export async function mount(root, ctx, route) {
       emptyText: "暂无可统计的磁盘数据",
     });
 
-    card.append(head, el("div", { class: "cm-stack", style: { gap: "10px" } }, bar, table));
-    return card;
+    return el(
+      "div",
+      { class: "cm-overview-card" },
+      head,
+      el("div", { class: "cm-stack", style: { gap: "10px" } }, bar, table),
+    );
   }
 
   /* ---------------------------------------------------------------------- */
@@ -444,7 +530,13 @@ export async function mount(root, ctx, route) {
   /* ---------------------------------------------------------------------- */
 
   function restartButton(row) {
-    const btn = button("重启", { variant: "ghost", compact: true, icon: "rotate-cw", ariaLabel: `重启 ${row.name}` });
+    const btn = button("重启", {
+      variant: "ghost",
+      compact: true,
+      icon: "rotate-cw",
+      title: `重启 ${row.name}`,
+      ariaLabel: `重启 ${row.name}`,
+    });
     btn.addEventListener("click", (event) => {
       event.stopPropagation();
       void restartContainer(row, btn);
@@ -457,6 +549,7 @@ export async function mount(root, ctx, route) {
       variant: "ghost",
       compact: true,
       icon: "file-text",
+      title: `查看 ${row.name} 的日志`,
       ariaLabel: `查看 ${row.name} 的日志`,
       onClick: (event) => {
         event.stopPropagation();
@@ -469,7 +562,7 @@ export async function mount(root, ctx, route) {
     const items = Array.isArray(overview.attentionContainers) ? overview.attentionContainers : [];
     const healthy = el(
       "div",
-      { class: "cm-row", style: { gap: "6px", padding: "10px 12px" } },
+      { class: "cm-row", style: { gap: "8px", padding: "12px" } },
       el("span", { class: "cm-dot", dataset: { tone: "success" } }),
       el("span", { class: "cm-caption" }, "全部容器运行健康"),
     );
@@ -482,8 +575,8 @@ export async function mount(root, ctx, route) {
           render: (row) => el(
             "span",
             { class: "cm-stack", style: { gap: "0", minWidth: "0" } },
-            el("span", { class: "cm-cell-title cm-truncate" }, row.name),
-            el("span", { class: "cm-cell-sub cm-truncate" }, row.image),
+            el("span", { class: "cm-cell-title cm-truncate", title: row.name }, row.name),
+            el("span", { class: "cm-cell-sub cm-truncate", title: row.image }, row.image),
           ),
         },
         {
@@ -499,7 +592,7 @@ export async function mount(root, ctx, route) {
           key: "status",
           label: "说明",
           hideBelow: "md",
-          render: (row) => el("span", { class: "cm-caption cm-truncate", title: row.status }, row.status),
+          render: (row) => el("span", { class: "cm-caption cm-truncate", title: row.status || "" }, row.status || "—"),
         },
         {
           key: "created",
@@ -544,11 +637,58 @@ export async function mount(root, ctx, route) {
   /* 数据装载与渲染                                                         */
   /* ---------------------------------------------------------------------- */
 
+  function replaceSlot(slot, nextCard) {
+    if (!slot || !slot.isConnected) return slot;
+    const active = document.activeElement;
+    const focusKey = active && slot.contains(active) && active.dataset
+      ? active.dataset.cmFocus
+      : null;
+    slot.replaceWith(nextCard);
+    if (focusKey) {
+      const target = nextCard.querySelector(`[data-cm-focus="${focusKey}"]`);
+      if (target && typeof target.focus === "function") {
+        try {
+          target.focus({ preventScroll: true });
+        } catch (error) {
+          /* 忽略 focus 选项差异 */
+        }
+      }
+    }
+    return nextCard;
+  }
+
+  function renderLoading() {
+    monitorSlot = null;
+    diskSlot = null;
+    summaryNode = null;
+    page.replaceChildren(
+      el(
+        "div",
+        {
+          style: {
+            display: "grid",
+            flex: "1 1 auto",
+            placeItems: "center",
+            padding: "24px",
+            minHeight: "220px",
+          },
+        },
+        loadingBlock("正在读取引擎概览…"),
+      ),
+    );
+  }
+
   function renderError(error) {
+    currentOverview = null;
+    monitorSlot = null;
+    diskSlot = null;
+    summaryNode = null;
     page.replaceChildren(
       errorToStateView(error, {
         onRetry: async () => {
+          renderLoading();
           await ctx.refreshShell();
+          if (stopped()) return;
           await load();
         },
         onOpenSettings: () => ctx.navigate("#/settings"),
@@ -560,8 +700,9 @@ export async function mount(root, ctx, route) {
     const focusKey = document.activeElement && document.activeElement.dataset
       ? document.activeElement.dataset.cmFocus
       : null;
-    const grid = el("div", { class: "cm-overview-grid" });
-    grid.append(monitorCard(overview), diskCard(overview));
+    monitorSlot = monitorCard(overview);
+    diskSlot = diskCard(overview);
+    const grid = el("div", { class: "cm-overview-grid" }, monitorSlot, diskSlot);
 
     const head = el("div", { class: "cm-page-head" }, engineSelector(), actionsRow());
     const info = infoStrip(overview);
@@ -592,22 +733,98 @@ export async function mount(root, ctx, route) {
       renderError(contextError);
       return;
     }
+
+    if (!currentOverview) {
+      renderLoading();
+    }
+
+    const seq = ++loadSeq;
+    const resSeq = ++resourcesSeq;
+    const refresh = Boolean(options.refresh);
+
+    const fastPromise = api.getOverview({ fast: true, refresh });
+    const resourcesPromise = api.getOverviewResources().catch(() => null);
+    const diskPromise = api.getOverviewDisk({ refresh }).catch(() => null);
+
+    let overview;
     try {
-      const overview = await api.getOverview({ refresh: Boolean(options.refresh) });
-      if (stopped()) return;
-      renderContent(overview);
+      overview = await fastPromise;
     } catch (error) {
-      if (stopped()) return;
+      if (stopped() || seq !== loadSeq) return;
       renderError(error);
+      return;
+    }
+    if (stopped() || seq !== loadSeq) return;
+
+    currentOverview = overview;
+    renderContent(overview);
+
+    const resourcesTask = resourcesPromise.then((res) => {
+      if (stopped() || seq !== loadSeq || resSeq !== resourcesSeq || !currentOverview) return;
+      if (res) {
+        currentOverview.resources = res;
+        monitorSlot = replaceSlot(monitorSlot, monitorCard(currentOverview));
+      } else if (currentOverview.resources && currentOverview.resources.pending) {
+        currentOverview.resources = { ...currentOverview.resources, pending: false };
+        monitorSlot = replaceSlot(monitorSlot, monitorCard(currentOverview));
+      }
+    });
+
+    const diskTask = diskPromise.then((disk) => {
+      if (stopped() || seq !== loadSeq || !currentOverview) return;
+      if (disk) {
+        currentOverview.disk = disk;
+        if (typeof disk.volumesUnused === "number" && currentOverview.counts) {
+          currentOverview.counts.volumesUnused = disk.volumesUnused;
+          const prevSummary = summaryNode;
+          if (prevSummary && prevSummary.isConnected) {
+            const nextSummary = summaryStrip(currentOverview);
+            nextSummary.style.flex = "0 0 auto";
+            prevSummary.replaceWith(nextSummary);
+          }
+        }
+        diskSlot = replaceSlot(diskSlot, diskCard(currentOverview));
+      } else if (currentOverview.disk && currentOverview.disk.pending) {
+        currentOverview.disk = { ...currentOverview.disk, pending: false };
+        diskSlot = replaceSlot(diskSlot, diskCard(currentOverview));
+      }
+    });
+
+    if (options.waitAll) {
+      await Promise.allSettled([resourcesTask, diskTask]);
+    }
+  }
+
+  async function refreshResources(btn) {
+    if (btn) buttonBusy(btn, true, "采样中…");
+    const seq = loadSeq;
+    const resSeq = ++resourcesSeq;
+    try {
+      const resources = await api.getOverviewResources();
+      if (stopped() || seq !== loadSeq || resSeq !== resourcesSeq || !currentOverview || !resources) return;
+      currentOverview.resources = resources;
+      monitorSlot = replaceSlot(monitorSlot, monitorCard(currentOverview));
+    } catch (error) {
+      if (!stopped()) {
+        toast(error && error.message ? error.message : "刷新资源采样失败", "danger");
+      }
+    } finally {
+      if (btn && btn.isConnected) buttonBusy(btn, false);
     }
   }
 
   async function refreshSnapshot(btn) {
+    refreshingSnapshot = true;
     if (btn) buttonBusy(btn, true, "刷新中…");
     try {
-      await load({ refresh: true });
+      await load({ refresh: true, waitAll: true });
     } finally {
+      refreshingSnapshot = false;
       if (btn && btn.isConnected) buttonBusy(btn, false);
+      const currentRefreshBtn = page.querySelector('[data-cm-focus="refresh"]');
+      if (currentRefreshBtn && currentRefreshBtn !== btn && currentRefreshBtn.isConnected) {
+        buttonBusy(currentRefreshBtn, false);
+      }
     }
   }
 
@@ -641,7 +858,7 @@ export async function mount(root, ctx, route) {
   /* ---------------------------------------------------------------------- */
 
   function reclaimableFor(overview, key) {
-    const entry = (overview.disk.breakdown || []).find((item) => item.key === key);
+    const entry = ((overview.disk && overview.disk.breakdown) || []).find((item) => item.key === key);
     return entry ? entry.reclaimableBytes || 0 : 0;
   }
 
@@ -747,6 +964,9 @@ export async function mount(root, ctx, route) {
         else if (typeof narrowQuery.removeListener === "function") narrowQuery.removeListener(applySummaryLayout);
       }
       summaryNode = null;
+      currentOverview = null;
+      monitorSlot = null;
+      diskSlot = null;
     },
     focusSearch() {
       // 概览没有搜索框：把焦点交给引擎选择器，避免 Ctrl+K 无响应。

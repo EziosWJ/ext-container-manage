@@ -70,6 +70,14 @@ function layerTone(status) {
   return "neutral";
 }
 
+/** 设置中的仓库 URL → 可用于镜像引用的 host（去掉协议与尾部斜杠）。 */
+function registryHost(value) {
+  return String(value || "")
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "");
+}
+
 async function copyText(value, label = "内容") {
   try {
     if (!navigator.clipboard) throw new Error("clipboard unavailable");
@@ -240,13 +248,19 @@ export async function mount(root, ctx, route) {
       );
     }
     const [first, ...rest] = img.repoTags;
-    const wrap = el(
+    if (!rest.length) {
+      return el(
+        "div",
+        { class: "cm-cell-title" },
+        el("span", { class: "cm-cell-name cm-mono", title: first }, first),
+      );
+    }
+    return el(
       "div",
-      { class: "cm-cell-title" },
+      { class: "cm-stack", style: { gap: "3px", minWidth: "0" } },
       el("span", { class: "cm-cell-name cm-mono", title: img.repoTags.join("\n") }, first),
+      chips(rest, { limit: 2, mono: true }),
     );
-    if (rest.length) wrap.append(chips(rest, { limit: 2, mono: true, className: "cm-cell-sub" }));
-    return wrap;
   }
 
   function containerCountCell(img) {
@@ -488,13 +502,7 @@ export async function mount(root, ctx, route) {
   function paint() {
     page.replaceChildren();
     if (loading) {
-      page.append(
-        el(
-          "div",
-          { style: { display: "grid", flex: "1 1 auto", placeItems: "center", padding: "24px" } },
-          loadingBlock("正在读取镜像列表…"),
-        ),
-      );
+      page.append(el("div", { class: "cm-loading-host" }, loadingBlock("正在读取镜像列表…")));
       return;
     }
     if (error) {
@@ -647,7 +655,7 @@ export async function mount(root, ctx, route) {
         el("span", { class: "cm-row", style: { gap: "8px" } }, el("span", { class: "cm-caption" }, "总进度"), percentText),
       ),
       barWrap,
-      el("div", { class: "cm-caption" }, `镜像分层（共 0 层）`),
+      el("div", { class: "cm-caption" }, "等待镜像层信息…"),
       layerHost,
       latest,
     );
@@ -671,7 +679,7 @@ export async function mount(root, ctx, route) {
         el("div", { class: "cm-progress", "aria-hidden": "true" }, layerBar),
         meta,
       );
-      entry = { row, statusSlot, layerBar, meta, lastStatus: null, lastPct: -1 };
+      entry = { row, statusSlot, layerBar, meta, lastStatus: null, lastPct: -1, lastMeta: "" };
       rowMap.set(layer.id, entry);
       layerHost.append(row);
       return entry;
@@ -684,7 +692,9 @@ export async function mount(root, ctx, route) {
       bar.style.width = `${percent}%`;
       barWrap.dataset.tone = percent >= 100 ? "success" : "";
       const layers = Array.isArray(event.layers) ? event.layers : [];
-      layerCaption.textContent = `镜像分层（共 ${layers.length} 层）`;
+      layerCaption.textContent = layers.length === 0
+        ? "等待镜像层信息…"
+        : `镜像分层（共 ${layers.length} 层）`;
       for (const layer of layers) {
         const entry = ensureRow(layer);
         const status = layer.status || "Pulling fs layer";
@@ -696,7 +706,13 @@ export async function mount(root, ctx, route) {
         if (entry.lastPct !== pct) {
           entry.lastPct = pct;
           entry.layerBar.style.width = `${pct}%`;
-          entry.meta.textContent = `${pct}% · ${fmtBytes(layer.sizeBytes)}`;
+        }
+        // 非 TTY 的 docker/podman pull 往往不提供层大小，此时只显示百分比。
+        const sizeBytes = Number(layer.sizeBytes) > 0 ? Number(layer.sizeBytes) : 0;
+        const metaText = sizeBytes > 0 ? `${pct}% · ${fmtBytes(sizeBytes)}` : `${pct}%`;
+        if (entry.lastMeta !== metaText) {
+          entry.lastMeta = metaText;
+          entry.meta.textContent = metaText;
         }
       }
       if (event.line) latest.textContent = String(event.line);
@@ -707,6 +723,8 @@ export async function mount(root, ctx, route) {
 
   function openPullDialog() {
     const form = el("div", { class: "cm-field-grid" });
+    let registryTouched = false;
+    let dialogClosed = false;
     const refField = inputField({
       label: "镜像引用",
       value: SUGGESTIONS[0],
@@ -724,8 +742,42 @@ export async function mount(root, ctx, route) {
       value: "docker.io",
       className: "is-wide",
       hint: "仅对不含仓库前缀的引用生效。",
+      onChange: () => {
+        registryTouched = true;
+      },
     });
     form.append(registryField);
+
+    // 合并内置仓库与设置中的自定义仓库；仅在用户尚未手动切换时应用默认项。
+    function applyRegistryOptions(saved) {
+      const options = REGISTRIES.map((item) => ({ value: item.value, label: item.label }));
+      const seen = new Set(options.map((item) => item.value));
+      let defaultHost = "";
+      for (const reg of Array.isArray(saved) ? saved : []) {
+        if (!reg || typeof reg !== "object") continue;
+        const host = registryHost(reg.url);
+        if (!host) continue;
+        if (reg.isDefault) defaultHost = host;
+        if (seen.has(host)) continue;
+        seen.add(host);
+        options.push({ value: host, label: `${reg.name || host} · ${host}` });
+      }
+      if (!options.length) return;
+      const control = registryField.control;
+      const current = control.value;
+      control.replaceChildren(...options.map((item) => el("option", { value: item.value }, item.label)));
+      const keep = options.some((item) => item.value === current) ? current : options[0].value;
+      control.value = !registryTouched && defaultHost && options.some((item) => item.value === defaultHost)
+        ? defaultHost
+        : keep;
+    }
+
+    const contextRegistries = ctx && ctx.engineContext && ctx.engineContext.settings
+      ? ctx.engineContext.settings.registries
+      : null;
+    if (Array.isArray(contextRegistries) && contextRegistries.length) {
+      applyRegistryOptions(contextRegistries);
+    }
 
     const quickWrap = el(
       "div",
@@ -745,7 +797,7 @@ export async function mount(root, ctx, route) {
               refField.control.focus();
             },
           },
-          text,
+          el("span", { class: "cm-chip-text" }, text),
         ),
       ),
     );
@@ -785,6 +837,7 @@ export async function mount(root, ctx, route) {
       wide: true,
       actions: [closeBtn, cancelBtn, pullBtn],
       onClose: () => {
+        dialogClosed = true;
         if (activePull) {
           try {
             activePull.cancel();
@@ -795,6 +848,15 @@ export async function mount(root, ctx, route) {
         }
       },
     });
+
+    // 非阻塞刷新设置中的仓库列表（默认加速仓库会预先选中）。
+    api.getSettings()
+      .catch(() => null)
+      .then((settings) => {
+        if (!alive || dialogClosed) return;
+        const saved = settings && Array.isArray(settings.registries) ? settings.registries : [];
+        if (saved.length) applyRegistryOptions(saved);
+      });
 
     function setRunning(running) {
       pullBtn.hidden = running;

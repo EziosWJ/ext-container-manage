@@ -20,6 +20,7 @@ local containers_svc = require("services.containers")
 local images_svc = require("services.images")
 local networks_svc = require("services.networks")
 local volumes_svc = require("services.volumes")
+local compose_svc = require("services.compose")
 
 -- ---------------------------------------------------------------------------
 -- 通用响应辅助
@@ -132,6 +133,18 @@ end)
 host.app.route("GET", "/overview", function(request)
   local query = request.query
   return respond(overview_svc.get_overview({
+    refresh = util.parse_bool(query and query.refresh),
+    fast = util.parse_bool(query and query.fast),
+  }))
+end)
+
+host.app.route("GET", "/overview/resources", function()
+  return respond(overview_svc.get_resources())
+end)
+
+host.app.route("GET", "/overview/disk", function(request)
+  local query = request.query
+  return respond(overview_svc.get_disk({
     refresh = util.parse_bool(query and query.refresh),
   }))
 end)
@@ -342,12 +355,73 @@ host.app.route("POST", "/settings", function(request)
 end)
 
 -- ---------------------------------------------------------------------------
--- Phase 2 / 3：占位列表（在线返回空数组，离线返回真实错误）
+-- Phase 2：Compose 项目
 -- ---------------------------------------------------------------------------
 
 host.app.route("GET", "/compose", function()
-  return empty_list()
+  return respond(compose_svc.list())
 end)
+
+host.app.route("POST", "/compose", function(request)
+  local body, err = decode_body(request)
+  if err then
+    return errors.to_response(err)
+  end
+  return respond(compose_svc.create(body))
+end)
+
+-- 精确路径优先于 /compose/{name}，分组注册以保证可读性。
+host.app.route("POST", "/compose/import", function(request)
+  local body, err = decode_body(request)
+  if err then
+    return errors.to_response(err)
+  end
+  return respond(compose_svc.import_project(body))
+end)
+
+host.app.route("GET", "/compose/{name}", function(request)
+  return respond(compose_svc.get(request.params.name))
+end)
+
+host.app.route("PUT", "/compose/{name}/files", function(request)
+  local body, err = decode_body(request)
+  if err then
+    return errors.to_response(err)
+  end
+  return respond(compose_svc.save_files(request.params.name, body))
+end)
+
+host.app.route("POST", "/compose/{name}/validate", function(request)
+  local body, err = decode_body(request)
+  if err then
+    return errors.to_response(err)
+  end
+  return respond(compose_svc.validate(request.params.name, body))
+end)
+
+-- ---------------------------------------------------------------------------
+-- Phase 2：流式操作（Compose 动作 / 镜像拉取）
+-- ---------------------------------------------------------------------------
+
+host.app.route("POST", "/streams/compose/start", function(request)
+  local body, err = decode_body(request)
+  if err then
+    return errors.to_response(err)
+  end
+  return respond(compose_svc.start_action_stream(body))
+end)
+
+host.app.route("POST", "/streams/images/pull", function(request)
+  local body, err = decode_body(request)
+  if err then
+    return errors.to_response(err)
+  end
+  return respond(images_svc.start_pull_stream(body))
+end)
+
+-- ---------------------------------------------------------------------------
+-- Phase 3：占位列表（在线返回空数组，离线返回真实错误）
+-- ---------------------------------------------------------------------------
 
 host.app.route("GET", "/pods", function()
   return empty_list()
@@ -358,37 +432,8 @@ host.app.route("GET", "/quadlets", function()
 end)
 
 -- ---------------------------------------------------------------------------
--- Phase 2 / 3：占位写操作 / 详情 / 流式（501）
+-- Phase 3：占位写操作 / 详情（501）
 -- ---------------------------------------------------------------------------
-
--- Compose（Phase 2）
-host.app.route("GET", "/compose/{name}", function()
-  return not_implemented()
-end)
-
-host.app.route("POST", "/compose", function()
-  return not_implemented()
-end)
-
-host.app.route("POST", "/compose/import", function()
-  return not_implemented()
-end)
-
-host.app.route("PUT", "/compose/{name}/files", function()
-  return not_implemented()
-end)
-
-host.app.route("POST", "/compose/{name}/validate", function()
-  return not_implemented()
-end)
-
-host.app.route("POST", "/streams/compose/start", function()
-  return not_implemented()
-end)
-
-host.app.route("POST", "/streams/images/pull", function()
-  return not_implemented()
-end)
 
 -- Pods（Phase 3）
 host.app.route("POST", "/pods", function()

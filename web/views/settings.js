@@ -4,6 +4,7 @@
  * 即使引擎处于 not_installed / stopped / permission_denied / error，
  * 设置页也必须完整可用：检测、连接诊断、Compose 目录、镜像仓库与外观。
  * 所有配置改动都进入草稿，需要显式「保存配置」；离开页面前对未保存修改做确认。
+ * 状态更新采用按区块局部异步刷新（不整页重绘），并限频防抖，避免打断表单编辑。
  */
 
 import api from "../api.js";
@@ -34,6 +35,16 @@ import {
 } from "../theme.js";
 import { fmtRelative } from "../format.js";
 
+const STATE_REFRESH_MIN_INTERVAL_MS = 5000;
+const LOCAL_ACTION_GRACE_MS = 1500;
+const RELATIVE_TIME_TICK_MS = 30000;
+
+const MODE_HINTS = {
+  local: "通过本机 Unix Socket 访问引擎（Docker 通常需要 docker 组权限）",
+  rootless: "用户级 Rootless Socket，例如 /run/user/1000/podman/podman.sock",
+  ssh: "SSH 远程连接为预留能力，待后端接入",
+};
+
 const COMPOSE_TEMPLATES = [
   { value: "blank", label: "空白模板（自己编写 compose.yaml）" },
   { value: "edge-proxy", label: "Web 反向代理（Caddy + TLS）" },
@@ -62,10 +73,26 @@ export async function mount(root, ctx, route) {
   let destroyed = false;
   let engines = [];
   let detection = null;
+  let checkedAt = (ctx.engineContext && ctx.engineContext.checkedAt) || null;
   let settings = null;
   let baselineDrafts = null;
   let appearanceUnsub = null;
   let connectionResultHost = null;
+
+  let bannerSlot = null;
+  let engineSlot = null;
+  let registrySlot = null;
+  let engineSubtitleEl = null;
+
+  let lastBannerSig = null;
+  let lastEngineSig = null;
+  let lastRegistrySig = null;
+
+  let refreshSeq = 0;
+  let lastStateRefreshAt = 0;
+  let lastLocalActionAt = 0;
+  let stateRefreshTimer = null;
+  let relativeTimeTimer = null;
 
   const signal = ctx.signal;
   const stopped = () => destroyed || Boolean(signal && signal.aborted);
@@ -83,12 +110,23 @@ export async function mount(root, ctx, route) {
     defaultEngine: "auto",
   };
 
+  const formFields = {
+    mode: null,
+    socketPath: null,
+    timeoutMs: null,
+    logTailDefault: null,
+    useSudo: null,
+    composeWorkingDir: null,
+    discoverExternal: null,
+    composeTemplate: null,
+  };
+
   const ui = {
     themeTabs: null,
     accentDots: new Map(),
   };
 
-  root.replaceChildren(el("div", { class: "cm-page" }, loadingBlock("正在读取设置…")));
+  root.replaceChildren(el("div", { class: "cm-loading-host" }, loadingBlock("正在读取设置…")));
 
   /* ---------------------------------------------------------------------- */
   /* 草稿与脏状态                                                           */
@@ -101,6 +139,10 @@ export async function mount(root, ctx, route) {
   function isDirty() {
     if (!baselineDrafts) return false;
     return JSON.stringify(drafts) !== JSON.stringify(baselineDrafts);
+  }
+
+  function markLocalAction() {
+    lastLocalActionAt = Date.now();
   }
 
   function hydrateDrafts() {
@@ -118,26 +160,71 @@ export async function mount(root, ctx, route) {
     drafts.composeTemplate = (settings && settings.composeTemplate) || "blank";
   }
 
+  function syncFormControls() {
+    if (formFields.mode) {
+      formFields.mode.setValue(drafts.mode);
+      formFields.mode.setHint(MODE_HINTS[drafts.mode] || MODE_HINTS.local);
+    }
+    if (formFields.socketPath) formFields.socketPath.setValue(drafts.socketPath);
+    if (formFields.timeoutMs) formFields.timeoutMs.setValue(String(drafts.timeoutMs));
+    if (formFields.logTailDefault) formFields.logTailDefault.setValue(String(drafts.logTailDefault));
+    if (formFields.useSudo) formFields.useSudo.setValue(drafts.useSudo);
+    if (formFields.composeWorkingDir) formFields.composeWorkingDir.setValue(drafts.composeWorkingDir);
+    if (formFields.discoverExternal) formFields.discoverExternal.setValue(drafts.discoverExternal);
+    if (formFields.composeTemplate) formFields.composeTemplate.setValue(drafts.composeTemplate);
+  }
+
   /* ---------------------------------------------------------------------- */
-  /* 数据加载                                                               */
+  /* 数据加载（初始加载与异步刷新仅读缓存，不触发 POST /engines/detect）     */
   /* ---------------------------------------------------------------------- */
 
-  async function loadAll({ quiet = false } = {}) {
+  async function loadSnapshot({ quiet = false } = {}) {
+    const seq = ++refreshSeq;
     const results = await Promise.all([
       api.listEngines().catch((error) => {
         if (!quiet) toast(error && error.message ? error.message : "读取引擎列表失败", "danger");
-        return [];
+        return null;
       }),
-      api.detectEngines().catch(() => null),
       api.getSettings().catch((error) => {
         if (!quiet) toast(error && error.message ? error.message : "读取设置失败", "danger");
         return null;
       }),
     ]);
-    if (stopped()) return;
-    engines = Array.isArray(results[0]) ? results[0] : [];
-    detection = results[1] || null;
-    if (results[2]) settings = results[2];
+    if (stopped() || seq !== refreshSeq) return false;
+    if (Array.isArray(results[0])) engines = results[0];
+    if (results[1]) settings = results[1];
+    const ctxCheckedAt = ctx.engineContext && ctx.engineContext.checkedAt;
+    if (!checkedAt && ctxCheckedAt) checkedAt = ctxCheckedAt;
+    return true;
+  }
+
+  function effectiveCheckedAt() {
+    return (detection && detection.checkedAt) || checkedAt || (ctx.engineContext && ctx.engineContext.checkedAt) || null;
+  }
+
+  function engineSubtitleText() {
+    const ts = effectiveCheckedAt();
+    return [
+      `默认引擎：${defaultEngineLabel()}`,
+      ts ? `检测于 ${fmtRelative(ts)}` : null,
+    ].filter(Boolean).join(" · ");
+  }
+
+  function updateEngineSubtitle() {
+    if (stopped() || !engineSubtitleEl || !engineSubtitleEl.isConnected) return;
+    engineSubtitleEl.textContent = engineSubtitleText();
+  }
+
+  function restoreSlotFocus(slot, focusKey) {
+    if (!focusKey || !slot) return;
+    const target = slot.querySelector(`[data-cm-focus="${focusKey}"]`);
+    if (target && typeof target.focus === "function") {
+      try {
+        target.focus({ preventScroll: true });
+      } catch (error) {
+        /* 忽略 focus 选项差异 */
+      }
+    }
   }
 
   function defaultEngineLabel() {
@@ -200,7 +287,8 @@ export async function mount(root, ctx, route) {
     const results = (detection && detection.results) || [];
     for (const engine of engines) {
       const label = engine.kind === "docker" ? "Docker" : "Podman";
-      const cliPath = (results.find((item) => item.engineId === engine.id) || {}).cli || "—";
+      const detectedItem = results.find((item) => item.engineId === engine.id);
+      const cliPath = (detectedItem && detectedItem.cli) || engine.cli || engine.cliPath || "—";
       const caps = engine.capabilities || {};
 
       rows.push({
@@ -269,7 +357,7 @@ export async function mount(root, ctx, route) {
           key: "path",
           label: "路径",
           hideBelow: "md",
-          render: (row) => el("span", { class: "cm-mono cm-truncate", title: row.path }, row.path),
+          render: (row) => el("span", { class: "cm-mono cm-truncate", style: { display: "block", maxWidth: "280px" }, title: row.path }, row.path),
         },
         {
           key: "state",
@@ -299,10 +387,8 @@ export async function mount(root, ctx, route) {
       }));
     }
 
-    const subtitle = [
-      `默认引擎：${defaultEngineLabel()}`,
-      detection ? `检测于 ${fmtRelative(detection.checkedAt)}` : null,
-    ].filter(Boolean).join(" · ");
+    const subtitleNode = el("span", null, engineSubtitleText());
+    engineSubtitleEl = subtitleNode;
 
     const body = el("div", { class: "cm-stack", style: { gap: "10px" } });
     if (engines.length === 0) {
@@ -316,7 +402,7 @@ export async function mount(root, ctx, route) {
 
     return section({
       title: "容器引擎检测",
-      subtitle,
+      subtitle: subtitleNode,
       help: "重新检测会扫描 Docker / Podman 的 CLI、Socket 与 Compose 插件；Rootless 使用用户级 Socket，Rootful 使用系统级 Socket。",
       actions,
       className: "is-wide",
@@ -326,26 +412,49 @@ export async function mount(root, ctx, route) {
 
   async function redetect(btn) {
     buttonBusy(btn, true, "检测中…");
+    markLocalAction();
     try {
-      const [engineList, report] = await Promise.all([api.listEngines(), api.detectEngines()]);
+      const report = await api.detectEngines();
+      markLocalAction();
       if (stopped()) return;
-      engines = Array.isArray(engineList) ? engineList : [];
       detection = report || null;
+      if (report && report.checkedAt) checkedAt = report.checkedAt;
+      if (report && Array.isArray(report.engines)) {
+        engines = report.engines;
+      } else {
+        const engineList = await api.listEngines().catch(() => null);
+        if (stopped()) return;
+        if (Array.isArray(engineList)) engines = engineList;
+      }
       toast("已完成引擎检测", "success");
+      await ctx.refreshShell();
+      markLocalAction();
+      if (stopped()) return;
+      renderBanner({ force: true });
+      renderEngineSection({ force: true });
     } catch (error) {
       toast(error && error.message ? error.message : "检测失败", "danger");
     } finally {
       if (btn.isConnected) buttonBusy(btn, false);
     }
-    paint();
   }
 
   async function switchEngine(engine, btn) {
     buttonBusy(btn, true, "切换中…");
+    markLocalAction();
     try {
       await api.switchEngine(engine.id);
+      markLocalAction();
+      if (stopped()) return;
       toast(`已切换至 ${engine.name}`, "success");
       await ctx.refreshShell();
+      markLocalAction();
+      if (stopped()) return;
+      const engineList = await api.listEngines().catch(() => null);
+      if (stopped()) return;
+      if (Array.isArray(engineList)) engines = engineList;
+      renderBanner({ force: true });
+      renderEngineSection({ force: true });
     } catch (error) {
       toast(error && error.message ? error.message : "切换引擎失败", "danger");
       if (btn.isConnected) buttonBusy(btn, false);
@@ -353,13 +462,16 @@ export async function mount(root, ctx, route) {
   }
 
   async function setDefaultEngine(engineId) {
+    markLocalAction();
     try {
       const next = await api.saveSettings({ defaultEngine: engineId });
+      markLocalAction();
+      if (stopped()) return;
       settings = next;
       drafts.defaultEngine = engineId;
       if (baselineDrafts) baselineDrafts.defaultEngine = engineId;
       toast(engineId === "auto" ? "默认引擎已改为自动" : `默认引擎已设为 ${engineId}`, "success");
-      paint();
+      renderEngineSection({ force: true });
     } catch (error) {
       toast(error && error.message ? error.message : "设置默认引擎失败", "danger");
     }
@@ -370,11 +482,6 @@ export async function mount(root, ctx, route) {
   /* ---------------------------------------------------------------------- */
 
   function connectionSection() {
-    const modeHint = {
-      local: "通过本机 Unix Socket 访问引擎（Docker 通常需要 docker 组权限）",
-      rootless: "用户级 Rootless Socket，例如 /run/user/1000/podman/podman.sock",
-      ssh: "SSH 远程连接为预留能力，待后端接入",
-    };
     const modeField = selectField({
       label: "连接模式",
       options: [
@@ -383,10 +490,10 @@ export async function mount(root, ctx, route) {
         { value: "ssh", label: "SSH 远程（预留）", disabled: true },
       ],
       value: drafts.mode,
-      hint: modeHint[drafts.mode] || modeHint.local,
+      hint: MODE_HINTS[drafts.mode] || MODE_HINTS.local,
       onChange: (value) => {
         drafts.mode = value;
-        modeField.setHint(modeHint[value] || modeHint.local);
+        modeField.setHint(MODE_HINTS[value] || MODE_HINTS.local);
       },
     });
 
@@ -437,6 +544,12 @@ export async function mount(root, ctx, route) {
         drafts.useSudo = Boolean(checked);
       },
     });
+
+    formFields.mode = modeField;
+    formFields.socketPath = socketField;
+    formFields.timeoutMs = timeoutField;
+    formFields.logTailDefault = logTailField;
+    formFields.useSudo = sudoField;
 
     connectionResultHost = el("div", { class: "cm-stack", style: { gap: "6px" } });
 
@@ -549,6 +662,7 @@ export async function mount(root, ctx, route) {
     }
 
     buttonBusy(btn, true, "保存中…");
+    markLocalAction();
     try {
       settings = await api.saveSettings({
         connectionMode: drafts.mode,
@@ -562,6 +676,7 @@ export async function mount(root, ctx, route) {
         defaultEngine: drafts.defaultEngine,
         confirmDestructive: Boolean(drafts.confirmDestructive),
       });
+      markLocalAction();
       if (stopped()) return;
       baselineDrafts = cloneDrafts();
       if (connectionResultHost) {
@@ -571,7 +686,16 @@ export async function mount(root, ctx, route) {
       }
       toast("配置已保存", "success");
       await ctx.refreshShell();
-      paint();
+      markLocalAction();
+      if (stopped()) return;
+      const engineList = await api.listEngines().catch(() => null);
+      if (stopped()) return;
+      if (Array.isArray(engineList)) engines = engineList;
+      if (ctx.engineContext && ctx.engineContext.checkedAt) {
+        checkedAt = ctx.engineContext.checkedAt;
+      }
+      renderBanner({ force: true });
+      renderEngineSection({ force: true });
     } catch (error) {
       if (connectionResultHost) {
         connectionResultHost.replaceChildren(
@@ -626,6 +750,10 @@ export async function mount(root, ctx, route) {
       },
     });
 
+    formFields.composeWorkingDir = dirField;
+    formFields.discoverExternal = discoverField;
+    formFields.composeTemplate = templateField;
+
     return section({
       title: "Compose 工作目录",
       help: "自动发现会扫描受管根目录，并合并 docker / podman compose ls 的结果。",
@@ -657,8 +785,8 @@ export async function mount(root, ctx, route) {
           label: "名称",
           render: (row) => el(
             "span",
-            { class: "cm-stack", style: { gap: "0", minWidth: "0" } },
-            el("span", { class: "cm-cell-title cm-truncate" }, row.name),
+            { class: "cm-stack", style: { gap: "3px", minWidth: "0", justifyItems: "start" } },
+            el("span", { class: "cm-cell-name cm-truncate", style: { maxWidth: "100%" }, title: row.name }, row.name),
             row.isDefault ? badge("默认加速", "info") : el("span", { class: "cm-cell-sub" }, "备用"),
           ),
         },
@@ -666,7 +794,7 @@ export async function mount(root, ctx, route) {
           key: "url",
           label: "地址",
           hideBelow: "md",
-          render: (row) => el("span", { class: "cm-mono cm-truncate", title: row.url }, row.url),
+          render: (row) => el("span", { class: "cm-mono cm-truncate", style: { display: "block", maxWidth: "280px" }, title: row.url }, row.url),
         },
         {
           key: "auth",
@@ -721,6 +849,7 @@ export async function mount(root, ctx, route) {
 
   async function testRegistry(registry, btn) {
     buttonBusy(btn, true, "测速…");
+    markLocalAction();
     try {
       const result = await api.testRegistry(registry.id);
       toast(
@@ -730,7 +859,7 @@ export async function mount(root, ctx, route) {
       const next = await api.getSettings();
       if (stopped()) return;
       settings = next;
-      paint();
+      renderRegistrySection({ force: true });
     } catch (error) {
       toast(error && error.message ? error.message : "测速失败", "danger");
       if (btn.isConnected) buttonBusy(btn, false);
@@ -745,11 +874,13 @@ export async function mount(root, ctx, route) {
       danger: true,
     });
     if (!confirmed) return;
+    markLocalAction();
     try {
       const next = await api.removeRegistry(registry.id);
+      if (stopped()) return;
       settings = next;
       toast(`已移除 ${registry.name}`, "success");
-      paint();
+      renderRegistrySection({ force: true });
     } catch (error) {
       toast(error && error.message ? error.message : "移除失败", "danger");
     }
@@ -822,6 +953,7 @@ export async function mount(root, ctx, route) {
               return;
             }
             try {
+              markLocalAction();
               const next = await api.addRegistry({
                 name,
                 url,
@@ -833,7 +965,7 @@ export async function mount(root, ctx, route) {
               settings = next;
               handle.close("added");
               toast(`已添加仓库 ${name}`, "success");
-              paint();
+              renderRegistrySection({ force: true });
             } catch (error) {
               errorHost.replaceChildren(
                 feedback({
@@ -930,75 +1062,194 @@ export async function mount(root, ctx, route) {
   }
 
   /* ---------------------------------------------------------------------- */
-  /* 页面绘制                                                               */
+  /* 分区块局部异步更新（不整页重绘）                                       */
   /* ---------------------------------------------------------------------- */
 
-  function paint() {
-    if (stopped()) return;
-    const focusKey = document.activeElement && document.activeElement.dataset
-      ? document.activeElement.dataset.cmFocus
-      : null;
+  function bannerSignature() {
+    const context = ctx.engineContext || {};
+    if (context.ready !== false || !context.error) return "ok";
+    return JSON.stringify([
+      context.error.code || "",
+      context.error.message || "",
+      context.error.command || "",
+      context.error.details || "",
+    ]);
+  }
 
-    const grid = el("div", { class: "cm-settings-grid", style: { alignItems: "start" } });
+  function engineSignature() {
+    return JSON.stringify({
+      defaultEngine: settings ? settings.defaultEngine : "auto",
+      checkedAt: effectiveCheckedAt() || "",
+      engines: engines.map((e) => [
+        e.id,
+        e.status,
+        e.active,
+        e.installed,
+        e.version,
+        e.cliVersion,
+        e.composeVersion,
+        e.socket,
+        e.cli || e.cliPath || "",
+        Boolean(e.rootless),
+        Boolean(e.capabilities && e.capabilities.quadlet),
+      ]),
+    });
+  }
+
+  function registrySignature() {
+    return JSON.stringify((settings && settings.registries) || []);
+  }
+
+  function renderBanner({ force = false } = {}) {
+    if (stopped() || !bannerSlot) return;
+    const sig = bannerSignature();
+    if (!force && sig === lastBannerSig) return;
+    lastBannerSig = sig;
     const context = ctx.engineContext || {};
     if (context.ready === false && context.error) {
-      grid.append(
-        el(
-          "div",
-          { class: "is-wide" },
-          feedback({
-            tone: "warning",
-            title: "引擎当前不可用",
-            message: `${(context.error.message || "无法连接容器引擎").replace(/。$/, "")}。设置页仍可用于排查与恢复。`,
-            command: context.error.command,
-            details: context.error.details,
-          }),
-        ),
+      bannerSlot.hidden = false;
+      bannerSlot.replaceChildren(
+        feedback({
+          tone: "warning",
+          title: "引擎当前不可用",
+          message: `${(context.error.message || "无法连接容器引擎").replace(/。$/, "")}。设置页仍可用于排查与恢复。`,
+          command: context.error.command,
+          details: context.error.details,
+        }),
       );
+    } else {
+      bannerSlot.hidden = true;
+      bannerSlot.replaceChildren();
     }
+  }
+
+  function renderEngineSection({ force = false } = {}) {
+    if (stopped() || !engineSlot) return;
+    const sig = engineSignature();
+    if (!force && sig === lastEngineSig) return;
+    lastEngineSig = sig;
+    const hadFocus = engineSlot.contains(document.activeElement);
+    const focusKey = hadFocus && document.activeElement && document.activeElement.dataset
+      ? document.activeElement.dataset.cmFocus
+      : null;
+    engineSlot.replaceChildren(engineSection());
+    if (focusKey) restoreSlotFocus(engineSlot, focusKey);
+  }
+
+  function renderRegistrySection({ force = false } = {}) {
+    if (stopped() || !registrySlot) return;
+    const sig = registrySignature();
+    if (!force && sig === lastRegistrySig) return;
+    lastRegistrySig = sig;
+    const hadFocus = registrySlot.contains(document.activeElement);
+    const focusKey = hadFocus && document.activeElement && document.activeElement.dataset
+      ? document.activeElement.dataset.cmFocus
+      : null;
+    registrySlot.replaceChildren(registrySection());
+    if (focusKey) restoreSlotFocus(registrySlot, focusKey);
+  }
+
+  function mountPage() {
+    if (stopped()) return;
+    const grid = el("div", { class: "cm-settings-grid", style: { alignItems: "start" } });
+    bannerSlot = el("div", { class: "is-wide", hidden: true });
+    engineSlot = el("div", { class: "is-wide" });
+    registrySlot = el("div", { class: "is-wide" });
 
     grid.append(
-      engineSection(),
+      bannerSlot,
+      engineSlot,
       connectionSection(),
       composeSection(),
-      registrySection(),
+      registrySlot,
       appearanceSection(),
     );
     root.replaceChildren(grid);
-    syncAppearance();
 
-    if (focusKey) {
-      const target = root.querySelector(`[data-cm-focus="${focusKey}"]`);
-      if (target && typeof target.focus === "function") {
-        try {
-          target.focus({ preventScroll: true });
-        } catch (error) {
-          /* 忽略 focus 选项差异 */
-        }
-      }
+    renderBanner({ force: true });
+    renderEngineSection({ force: true });
+    renderRegistrySection({ force: true });
+    syncAppearance();
+  }
+
+  async function refreshAsync() {
+    if (stopped()) return;
+    lastStateRefreshAt = Date.now();
+    const ok = await loadSnapshot({ quiet: true });
+    if (!ok || stopped()) return;
+    renderBanner();
+    renderEngineSection();
+    renderRegistrySection();
+    if (!isDirty()) {
+      hydrateDrafts();
+      baselineDrafts = cloneDrafts();
+      syncFormControls();
     }
+  }
+
+  function scheduleAsyncRefresh(event) {
+    if (stopped()) return true;
+    const now = Date.now();
+    // 忽略本页刚刚提交的操作触发的回声事件，仅即时同步顶部告警条即可。
+    if (now - lastLocalActionAt < LOCAL_ACTION_GRACE_MS) {
+      renderBanner();
+      return true;
+    }
+    const elapsed = now - lastStateRefreshAt;
+    const urgent = Boolean(event && event.reason === "engine_switched");
+    if (urgent || elapsed >= STATE_REFRESH_MIN_INTERVAL_MS) {
+      if (stateRefreshTimer) {
+        clearTimeout(stateRefreshTimer);
+        stateRefreshTimer = null;
+      }
+      void refreshAsync();
+      return true;
+    }
+    if (!stateRefreshTimer) {
+      const wait = Math.max(500, STATE_REFRESH_MIN_INTERVAL_MS - elapsed);
+      stateRefreshTimer = setTimeout(() => {
+        stateRefreshTimer = null;
+        void refreshAsync();
+      }, wait);
+    }
+    return true;
   }
 
   /* ---------------------------------------------------------------------- */
   /* 生命周期                                                               */
   /* ---------------------------------------------------------------------- */
 
-  await loadAll({ quiet: true });
+  await loadSnapshot({ quiet: true });
   if (stopped()) {
     return { destroy() { destroyed = true; } };
   }
   hydrateDrafts();
   baselineDrafts = cloneDrafts();
-  paint();
+  mountPage();
   appearanceUnsub = subscribeAppearance(syncAppearance);
+  relativeTimeTimer = setInterval(() => {
+    if (document.visibilityState === "hidden") return;
+    updateEngineSubtitle();
+  }, RELATIVE_TIME_TICK_MS);
 
   return {
     destroy() {
       destroyed = true;
+      if (stateRefreshTimer) {
+        clearTimeout(stateRefreshTimer);
+        stateRefreshTimer = null;
+      }
+      if (relativeTimeTimer) {
+        clearInterval(relativeTimeTimer);
+        relativeTimeTimer = null;
+      }
       if (appearanceUnsub) {
         appearanceUnsub();
         appearanceUnsub = null;
       }
+    },
+    onStateChange(event) {
+      return scheduleAsyncRefresh(event);
     },
     async beforeLeave() {
       if (!isDirty()) return true;

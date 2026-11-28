@@ -1010,7 +1010,7 @@ a:hover {
   padding: 0;
 }
 
-.cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]):is(.compact, [data-size="compact"]) {
+.cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]):is(.compact, .cm-btn-compact, [data-size="compact"]) {
   width: var(--godesk-control-compact);
   min-width: var(--godesk-control-compact);
 }
@@ -1145,9 +1145,10 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   max-width: 100%;
   min-height: 22px;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border: 1px solid var(--cm-border-soft);
   border-radius: var(--godesk-radius-control);
   background: var(--godesk-subtle);
@@ -1155,12 +1156,39 @@ a:hover {
   font-size: 0.6875rem;
   line-height: 1rem;
   white-space: nowrap;
+  overflow: hidden;
+}
+
+.cm-chip:not(:has(*)) {
+  display: inline-block;
+  text-overflow: ellipsis;
+  vertical-align: middle;
 }
 
 .cm-chip .cm-chip-text {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.cm-chip,
+.cm-chip-copy {
+  transition: border-color var(--godesk-duration-feedback) ease-out,
+    background-color var(--godesk-duration-feedback) ease-out,
+    color var(--godesk-duration-feedback) ease-out;
+}
+
+button.cm-chip:hover,
+.cm-chip-copy:hover {
+  border-color: var(--cm-border-control-hover);
+  background: var(--godesk-hover);
+}
+
+button.cm-chip:active,
+.cm-chip-copy:active {
+  background: var(--godesk-pressed);
 }
 
 .cm-chip:is(.mono, .cm-mono, [data-mono]) {
@@ -1195,8 +1223,10 @@ a:hover {
 .cm-chip-list {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .cm-section,
@@ -1424,7 +1454,7 @@ a:hover {
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.8125rem;
-  line-height: 1.125rem;
+  line-height: 1.25rem;
   --cm-row-height: 36px;
 }
 
@@ -1453,10 +1483,14 @@ a:hover {
 
 .cm-table td {
   height: var(--cm-row-height);
-  padding: 0 10px;
+  padding: 6px 10px;
   border-block-end: 1px solid var(--godesk-divider);
   color: var(--godesk-fg);
   vertical-align: middle;
+}
+
+.cm-table-clickable tbody tr:not(.cm-table-empty-row) {
+  cursor: pointer;
 }
 
 .cm-table tbody tr:last-child td {
@@ -1569,6 +1603,7 @@ a:hover {
   color: var(--godesk-accent);
 }
 
+.cm-table td.cm-table-empty,
 .cm-table-empty {
   padding: 20px 12px;
   color: var(--godesk-muted);
@@ -1618,6 +1653,7 @@ a:hover {
 
 .cm-engine-strip {
   display: flex;
+  align-items: stretch;
   gap: 8px;
   min-width: 0;
   padding: 2px 0;
@@ -1625,33 +1661,58 @@ a:hover {
   scrollbar-width: thin;
 }
 
-.cm-engine-strip > * {
+.cm-engine-strip > *,
+.cm-engine-option {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 8px;
+  min-height: 44px;
   min-width: 164px;
-  max-width: 260px;
+  max-width: 280px;
   padding: 7px 10px;
   border: 1px solid var(--cm-border-soft);
   border-radius: var(--godesk-radius-control);
   background: var(--godesk-surface);
   color: var(--godesk-fg);
   font-size: 0.75rem;
-  line-height: 1rem;
+  line-height: 1.0625rem;
   text-align: start;
+  transition: border-color var(--godesk-duration-feedback) ease-out,
+    background-color var(--godesk-duration-feedback) ease-out;
 }
 
-.cm-engine-strip > *:hover {
+.cm-engine-strip > *:not(:disabled):not([aria-disabled="true"]):hover,
+.cm-engine-option:not(:disabled):not([aria-disabled="true"]):hover {
   border-color: var(--cm-border-control-hover);
   background: var(--godesk-raised);
 }
 
+.cm-engine-strip > *:not(:disabled):not([aria-disabled="true"]):active,
+.cm-engine-option:not(:disabled):not([aria-disabled="true"]):active {
+  background: var(--godesk-pressed);
+}
+
 .cm-engine-strip > [aria-pressed="true"],
 .cm-engine-strip > .is-active,
-.cm-engine-strip > [aria-current="true"] {
+.cm-engine-strip > [aria-current="true"],
+.cm-engine-option[aria-pressed="true"],
+.cm-engine-option.is-active,
+.cm-engine-option[aria-current="true"] {
   border-color: var(--godesk-accent);
   background: var(--godesk-selected);
+}
+
+.cm-engine-strip > :is([aria-pressed="true"], .is-active, [aria-current="true"]):not(:disabled):not([aria-disabled="true"]):hover,
+.cm-engine-option:is([aria-pressed="true"], .is-active, [aria-current="true"]):not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--godesk-accent);
+  background: color-mix(in srgb, var(--godesk-accent) 16%, var(--godesk-selected));
+}
+
+.cm-engine-strip > :is(:disabled, [aria-disabled="true"]),
+.cm-engine-option:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .cm-summary-strip {
@@ -1977,12 +2038,25 @@ a:hover {
   background: var(--godesk-surface);
 }
 
+.cm-detail-body > .cm-detail-header {
+  margin: -12px -12px 0;
+}
+
 .cm-detail-header-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.cm-detail-close {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.cm-split.is-stacked .cm-detail-close {
+  display: none;
 }
 
 .cm-detail-title {
@@ -2018,6 +2092,24 @@ a:hover {
 
 .cm-detail-actions .cm-btn {
   min-height: var(--godesk-control-compact);
+  padding-inline: 10px;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
+
+.cm-detail-actions .cm-btn :is(svg, .cm-icon) {
+  width: 14px;
+  height: 14px;
+}
+
+.cm-detail-actions .cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]) {
+  width: var(--godesk-control-compact);
+  min-width: var(--godesk-control-compact);
+  padding: 0;
+}
+
+.cm-detail-actions .cm-toolbar-divider {
+  align-self: center;
 }
 
 .cm-detail-body {
@@ -2435,8 +2527,10 @@ a:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 26px;
-  padding: 0 9px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 9px;
   border: 1px solid var(--cm-border-soft);
   border-radius: 999px;
   background: var(--godesk-subtle);
@@ -2444,6 +2538,19 @@ a:hover {
   font-size: 0.6875rem;
   line-height: 1rem;
   white-space: nowrap;
+  transition: border-color var(--godesk-duration-feedback) ease-out,
+    background-color var(--godesk-duration-feedback) ease-out,
+    color var(--godesk-duration-feedback) ease-out;
+}
+
+.cm-service-chip:hover {
+  border-color: var(--cm-border-control-hover);
+  background: var(--godesk-hover);
+  color: var(--godesk-fg);
+}
+
+.cm-service-chip:active {
+  background: var(--godesk-pressed);
 }
 
 .cm-service-chip[aria-pressed="true"],
@@ -3339,6 +3446,15 @@ textarea.cm-control {
   max-width: 44ch;
 }
 
+.cm-loading-host {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px 16px;
+}
+
 .cm-loading {
   display: inline-flex;
   align-items: center;
@@ -3347,6 +3463,7 @@ textarea.cm-control {
   padding: 16px;
   color: var(--godesk-muted);
   font-size: 0.8125rem;
+  line-height: 1.25rem;
 }
 
 .cm-spinner {
@@ -4050,6 +4167,10 @@ progress.cm-progress::-moz-progress-bar {
     padding: 14px 16px 16px;
   }
 
+  .cm-detail-body > .cm-detail-header {
+    margin: -14px -16px 0;
+  }
+
   .cm-compose-layout {
     grid-template-columns: 216px minmax(0, 1fr);
   }
@@ -4088,12 +4209,14 @@ progress.cm-progress::-moz-progress-bar {
     min-height: var(--godesk-control-touch);
   }
 
-  .cm-btn:is(.compact, .cm-btn-compact, [data-size="compact"]) {
+  .cm-btn:is(.compact, .cm-btn-compact, [data-size="compact"]),
+  .cm-detail-actions .cm-btn {
     min-height: var(--godesk-control-touch);
   }
 
   .cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]),
-  .cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]):is(.compact, [data-size="compact"]) {
+  .cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]):is(.compact, .cm-btn-compact, [data-size="compact"]),
+  .cm-detail-actions .cm-btn:is(.icon-only, .cm-btn-icon, [data-icon-only]) {
     width: var(--godesk-control-touch);
     min-width: var(--godesk-control-touch);
   }
@@ -4138,6 +4261,7 @@ progress.cm-progress::-moz-progress-bar {
 
   .cm-chip {
     min-height: 26px;
+    padding-block: 4px;
   }
 }
 
@@ -4227,7 +4351,9 @@ progress.cm-progress::-moz-progress-bar {
   }
 
   .cm-filter-chip[aria-pressed="true"],
-  .cm-tab[aria-selected="true"] {
+  .cm-tab[aria-selected="true"],
+  .cm-engine-strip > :is([aria-pressed="true"], .is-active, [aria-current="true"]),
+  .cm-engine-option:is([aria-pressed="true"], .is-active, [aria-current="true"]) {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;

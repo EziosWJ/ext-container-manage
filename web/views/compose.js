@@ -61,7 +61,12 @@ const ACTION_INFO = {
   restart: { label: "重启", command: "docker compose restart" },
   pull: { label: "拉取镜像", command: "docker compose pull" },
   recreate: { label: "重建容器", command: "docker compose up -d --force-recreate" },
-  remove: { label: "删除项目", command: "docker compose down --volumes --remove-orphans" },
+  remove: { label: "删除项目", command: "docker compose down --remove-orphans" },
+};
+
+const SOURCE_TITLE = {
+  managed: "由插件托管目录写入，删除项目时会一并移除该受管目录",
+  external: "保留宿主机外部目录路径，支持就地编辑与启停；删除项目仅停止容器并解除绑定，绝不删宿主机文件",
 };
 
 /** 新建项目模板：均为引擎可直接执行的完整 compose.yaml + .env */
@@ -79,6 +84,179 @@ const TEMPLATES = [
       "    container_name: app",
       "    command: [\"sh\", \"-c\", \"while true; do sleep 30; done\"]",
       "    restart: unless-stopped",
+      "",
+    ].join("\n"),
+  },
+  {
+    id: "edge-proxy",
+    label: "Caddy 代理",
+    name: "Caddy 反向代理",
+    description: "caddy:2.8-alpine 反向代理 whoami 上游，宿主机 8080 端口。",
+    env: "TZ=Asia/Shanghai\n",
+    yaml: [
+      "services:",
+      "  proxy:",
+      "    image: caddy:2.8-alpine",
+      "    container_name: edge-caddy",
+      "    command: [\"reverse-proxy\", \"--from\", \":80\", \"--to\", \"app:8080\"]",
+      "    ports:",
+      "      - \"8080:80\"",
+      "    depends_on:",
+      "      - app",
+      "    environment:",
+      "      TZ: ${TZ}",
+      "    restart: unless-stopped",
+      "  app:",
+      "    image: traefik/whoami:v1.10",
+      "    container_name: edge-whoami",
+      "    restart: unless-stopped",
+      "",
+    ].join("\n"),
+  },
+  {
+    id: "dev-data",
+    label: "开发数据栈",
+    name: "PostgreSQL + Redis 开发栈",
+    description: "postgres:16-alpine 与 redis:7-alpine，含持久化命名卷，暴露 5432 / 6379。",
+    env: [
+      "POSTGRES_DB=dev",
+      "POSTGRES_USER=dev",
+      "POSTGRES_PASSWORD=change-me",
+      "TZ=Asia/Shanghai",
+      "",
+    ].join("\n"),
+    yaml: [
+      "services:",
+      "  postgres:",
+      "    image: postgres:16-alpine",
+      "    container_name: dev-postgres",
+      "    environment:",
+      "      POSTGRES_DB: ${POSTGRES_DB}",
+      "      POSTGRES_USER: ${POSTGRES_USER}",
+      "      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}",
+      "      TZ: ${TZ}",
+      "    ports:",
+      "      - \"5432:5432\"",
+      "    volumes:",
+      "      - pgdata:/var/lib/postgresql/data",
+      "    restart: unless-stopped",
+      "  redis:",
+      "    image: redis:7-alpine",
+      "    container_name: dev-redis",
+      "    command: [\"redis-server\", \"--appendonly\", \"yes\"]",
+      "    ports:",
+      "      - \"6379:6379\"",
+      "    volumes:",
+      "      - redis-data:/data",
+      "    restart: unless-stopped",
+      "",
+      "volumes:",
+      "  pgdata:",
+      "  redis-data:",
+      "",
+    ].join("\n"),
+  },
+  {
+    id: "home-lab",
+    label: "家庭实验室",
+    name: "Gitea + PostgreSQL 家庭实验室",
+    description: "gitea/gitea:1.22 搭配 postgres:16-alpine，3000 / 2222 端口。",
+    env: [
+      "GITEA_DB=gitea",
+      "GITEA_DB_USER=gitea",
+      "GITEA_DB_PASSWORD=change-me",
+      "TZ=Asia/Shanghai",
+      "",
+    ].join("\n"),
+    yaml: [
+      "services:",
+      "  gitea:",
+      "    image: gitea/gitea:1.22",
+      "    container_name: home-gitea",
+      "    environment:",
+      "      GITEA__database__DB_TYPE: postgres",
+      "      GITEA__database__HOST: db:5432",
+      "      GITEA__database__NAME: ${GITEA_DB}",
+      "      GITEA__database__USER: ${GITEA_DB_USER}",
+      "      GITEA__database__PASSWD: ${GITEA_DB_PASSWORD}",
+      "      TZ: ${TZ}",
+      "    ports:",
+      "      - \"3000:3000\"",
+      "      - \"2222:2222\"",
+      "    volumes:",
+      "      - gitea-data:/var/lib/gitea",
+      "      - gitea-config:/etc/gitea",
+      "    depends_on:",
+      "      - db",
+      "    restart: unless-stopped",
+      "  db:",
+      "    image: postgres:16-alpine",
+      "    container_name: home-gitea-db",
+      "    environment:",
+      "      POSTGRES_DB: ${GITEA_DB}",
+      "      POSTGRES_USER: ${GITEA_DB_USER}",
+      "      POSTGRES_PASSWORD: ${GITEA_DB_PASSWORD}",
+      "    volumes:",
+      "      - gitea-db:/var/lib/postgresql/data",
+      "    restart: unless-stopped",
+      "",
+      "volumes:",
+      "  gitea-data:",
+      "  gitea-config:",
+      "  gitea-db:",
+      "",
+    ].join("\n"),
+  },
+  {
+    id: "podman-gitea",
+    label: "Podman Gitea",
+    name: "Podman Gitea 栈",
+    description: "适合 Rootless Podman 的单容器 Gitea（SQLite），3000 / 2222 端口。",
+    env: "TZ=Asia/Shanghai\n",
+    yaml: [
+      "services:",
+      "  gitea:",
+      "    image: docker.io/gitea/gitea:1.22-rootless",
+      "    container_name: podman-gitea",
+      "    environment:",
+      "      GITEA__database__DB_TYPE: sqlite3",
+      "      GITEA__server__SSH_PORT: \"2222\"",
+      "      TZ: ${TZ}",
+      "    ports:",
+      "      - \"3000:3000\"",
+      "      - \"2222:2222\"",
+      "    volumes:",
+      "      - gitea-data:/var/lib/gitea",
+      "      - gitea-config:/etc/gitea",
+      "    restart: unless-stopped",
+      "",
+      "volumes:",
+      "  gitea-data:",
+      "  gitea-config:",
+      "",
+    ].join("\n"),
+  },
+  {
+    id: "podman-metrics",
+    label: "Uptime Kuma",
+    name: "Uptime Kuma 监控",
+    description: "louislam/uptime-kuma:1 可用性监控，宿主机 3001 端口，数据落在命名卷。",
+    env: "TZ=Asia/Shanghai\n",
+    yaml: [
+      "services:",
+      "  uptime-kuma:",
+      "    image: docker.io/louislam/uptime-kuma:1",
+      "    container_name: uptime-kuma",
+      "    environment:",
+      "      TZ: ${TZ}",
+      "    ports:",
+      "      - \"3001:3001\"",
+      "    volumes:",
+      "      - uptime-kuma:/app/data",
+      "    restart: unless-stopped",
+      "",
+      "volumes:",
+      "  uptime-kuma:",
       "",
     ].join("\n"),
   },
@@ -289,6 +467,11 @@ function nameFromPath(path) {
   return sanitizeName(segments.length ? segments[segments.length - 1] : "");
 }
 
+/** Compose 编排文件名：导入的 docker-compose.yml 等应保留真实文件名。 */
+function configFileOf(project) {
+  return (project && project.configFile) || "compose.yaml";
+}
+
 function readFileText(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -349,6 +532,7 @@ export async function mount(root, ctx = {}, route) {
   let disposed = false;
   let projects = [];
   let managedRoot = (owner.engineContext && owner.engineContext.settings && owner.engineContext.settings.composeWorkingDir) || "";
+  let defaultTemplateId = "blank";
   let selectedName = "";
   let detail = null;
   let editors = null;
@@ -573,16 +757,27 @@ export async function mount(root, ctx = {}, route) {
 
   /* ---- 来源标识（受管 / 外部目录） ---- */
   function sourceOf(project) {
-    if (!project || !managedRoot) return null;
-    const dir = String(project.workingDir || "");
-    const managed = dir === managedRoot || dir.startsWith(managedRoot.endsWith("/") ? managedRoot : `${managedRoot}/`);
+    if (!project) return null;
+    let managed;
+    if (typeof project.managed === "boolean") {
+      managed = project.managed;
+    } else if (project.source === "managed") {
+      managed = true;
+    } else if (project.source === "external") {
+      managed = false;
+    } else if (managedRoot) {
+      const dir = String(project.workingDir || "");
+      managed = dir === managedRoot || dir.startsWith(managedRoot.endsWith("/") ? managedRoot : `${managedRoot}/`);
+    } else {
+      return null;
+    }
     return { managed, label: managed ? "受管" : "外部目录" };
   }
 
   /* ---- 项目列表渲染 ---- */
   function renderListLoading() {
     countEl.textContent = "加载中…";
-    listBody.replaceChildren(el("div", { style: { padding: "6px 4px" } }, loadingBlock("正在加载 Compose 项目…")));
+    listBody.replaceChildren(el("div", { class: "cm-loading-host" }, loadingBlock("正在加载 Compose 项目…")));
   }
 
   function renderList() {
@@ -684,7 +879,7 @@ export async function mount(root, ctx = {}, route) {
           {
             class: "cm-caption",
             style: { flex: "none", color: source.managed ? "var(--godesk-info)" : "var(--godesk-muted)" },
-            title: source.managed ? "由插件托管目录写入" : "已有宿主机目录中的编排",
+            title: source.managed ? SOURCE_TITLE.managed : SOURCE_TITLE.external,
           },
           source.label,
         ),
@@ -740,13 +935,7 @@ export async function mount(root, ctx = {}, route) {
 
   function renderPlaceholderLoading() {
     if (!workbench) return;
-    workbench.replaceChildren(
-      el(
-        "div",
-        { style: { display: "flex", flex: "1 1 auto", alignItems: "center", justifyContent: "center", padding: "20px" } },
-        loadingBlock("正在加载项目工作台…"),
-      ),
-    );
+    workbench.replaceChildren(el("div", { class: "cm-loading-host" }, loadingBlock("正在加载项目工作台…")));
   }
 
   function showFatal(error) {
@@ -778,7 +967,7 @@ export async function mount(root, ctx = {}, route) {
     if (source) {
       ui.sourceSlot.replaceChildren(
         badge(source.label, source.managed ? "info" : "neutral", {
-          title: source.managed ? "由插件托管目录写入" : "保持外部目录不变",
+          title: source.managed ? SOURCE_TITLE.managed : SOURCE_TITLE.external,
         }),
       );
     } else {
@@ -1051,6 +1240,7 @@ export async function mount(root, ctx = {}, route) {
 
   function renderWorkbench(project) {
     disposeWorkbench();
+    const configName = configFileOf(project);
 
     const statusSlot = el("span", { class: "cm-row", style: { gap: "6px", flex: "none" } });
     const dirtyBadge = badge("未保存", "warning", { icon: "edit" });
@@ -1065,6 +1255,7 @@ export async function mount(root, ctx = {}, route) {
     const upBtn = button("部署 / 更新", {
       variant: "primary",
       icon: "play",
+      compact: true,
       title: ACTION_INFO.up.command,
       onClick: () => {
         runAction("up");
@@ -1073,6 +1264,7 @@ export async function mount(root, ctx = {}, route) {
     const downBtn = button("停止", {
       variant: "secondary",
       icon: "square",
+      compact: true,
       title: ACTION_INFO.down.command,
       onClick: () => {
         runAction("down");
@@ -1081,6 +1273,7 @@ export async function mount(root, ctx = {}, route) {
     const restartBtn = button("重启", {
       variant: "secondary",
       icon: "rotate-cw",
+      compact: true,
       title: ACTION_INFO.restart.command,
       onClick: () => {
         runAction("restart");
@@ -1089,6 +1282,7 @@ export async function mount(root, ctx = {}, route) {
     const pullBtn = button("拉取镜像", {
       variant: "secondary",
       icon: "download",
+      compact: true,
       title: ACTION_INFO.pull.command,
       onClick: () => {
         runAction("pull");
@@ -1097,7 +1291,8 @@ export async function mount(root, ctx = {}, route) {
     const validateBtn = button("校验配置", {
       variant: "ghost",
       icon: "check-circle",
-      title: "校验 compose.yaml 与 .env",
+      compact: true,
+      title: `校验 ${configName} 与 .env`,
       onClick: () => {
         validateAll();
       },
@@ -1105,7 +1300,8 @@ export async function mount(root, ctx = {}, route) {
     const saveBtn = button("保存", {
       variant: "soft",
       icon: "save",
-      title: "写入 compose.yaml 与 .env（Ctrl+S）",
+      compact: true,
+      title: `写入 ${configName} 与 .env（Ctrl+S）`,
       onClick: () => {
         saveFiles();
       },
@@ -1118,7 +1314,7 @@ export async function mount(root, ctx = {}, route) {
       { class: "cm-detail-header" },
       el(
         "div",
-        { class: "cm-row", style: { gap: "8px", flexWrap: "wrap", minWidth: "0" } },
+        { class: "cm-detail-header-row" },
         mutedIcon("layers", 16),
         el("h2", { class: "cm-detail-title cm-detail-name", style: { flex: "0 1 auto" } }, project.name),
         statusSlot,
@@ -1142,7 +1338,7 @@ export async function mount(root, ctx = {}, route) {
         pullBtn,
         el("span", { class: "cm-toolbar-divider", "aria-hidden": "true" }),
         validateBtn,
-        helpTip("compose.yaml 中的 ${VAR} 引用会在校验时对照 .env 检查：必填变量缺失报错，无默认值仅提示警告。", "校验配置"),
+        helpTip(`${configName} 中的 \${VAR} 引用会在校验时对照 .env 检查：必填变量缺失报错，无默认值仅提示警告。`, "校验配置"),
         saveBtn,
         menuHost,
       ),
@@ -1152,7 +1348,7 @@ export async function mount(root, ctx = {}, route) {
 
     const editorTabs = tabs({
       items: [
-        { id: "yaml", label: "compose.yaml", icon: "file-text" },
+        { id: "yaml", label: configName, icon: "file-text" },
         { id: "env", label: project.envFile || ".env", icon: "key" },
       ],
       value: "yaml",
@@ -1164,10 +1360,10 @@ export async function mount(root, ctx = {}, route) {
       value: project.yaml || "",
       baseline: project.yaml || "",
       language: "YAML",
-      ariaLabel: "compose.yaml 编辑器",
+      ariaLabel: `${configName} 编辑器`,
       onChange: () => syncDirty(),
       onDiff: (current, base) => ({
-        title: `差异 · ${project.name}/compose.yaml`,
+        title: `差异 · ${project.name}/${configName}`,
         before: base,
         after: current,
       }),
@@ -1347,7 +1543,7 @@ export async function mount(root, ctx = {}, route) {
       paintHeader();
       syncDirty(true);
       if (!opts.silent) {
-        toast(`已保存 ${detail.name} 的 compose.yaml 与 .env`, "success");
+        toast(`已保存 ${detail.name} 的 ${configFileOf(detail)} 与 .env`, "success");
         setHint(`Compose · ${detail.name} · 已保存`);
       }
       await refreshProjects();
@@ -1375,7 +1571,7 @@ export async function mount(root, ctx = {}, route) {
   function showYamlDiff() {
     if (!ui || !ui.yamlEditor) return;
     showDiff({
-      title: `差异 · ${detail ? detail.name : "compose"}/compose.yaml`,
+      title: `差异 · ${detail ? detail.name : "compose"}/${configFileOf(detail)}`,
       oldText: ui.yamlEditor.getBaseline(),
       newText: ui.yamlEditor.getValue(),
       leftLabel: "已保存文件",
@@ -1401,7 +1597,7 @@ export async function mount(root, ctx = {}, route) {
     if ((action === "up" || action === "recreate") && isDirty()) {
       const saveFirst = await confirmDialog({
         title: "先保存再执行？",
-        message: `项目 ${detail.name} 的 compose.yaml 或 .env 有未保存修改，执行 ${action} 会读取磁盘上的旧文件。`,
+        message: `项目 ${detail.name} 的 ${configFileOf(detail)} 或 .env 有未保存修改，执行 ${action} 会读取磁盘上的旧文件。`,
         confirmLabel: "保存并执行",
         cancelLabel: "取消",
         details: `${ACTION_INFO[action].command}\n工作目录：${detail.workingDir}`,
@@ -1465,7 +1661,9 @@ export async function mount(root, ctx = {}, route) {
     if (!detail || busyAction) return;
     const name = detail.name;
     const workingDir = detail.workingDir;
-    const total = detail.totalServices;
+    const total = Number(detail.totalServices) || 0;
+    const source = sourceOf(detail);
+    const isManaged = source ? source.managed : false;
 
     const result = await confirmDialog({
       title: `删除项目 ${name}？`,
@@ -1473,12 +1671,29 @@ export async function mount(root, ctx = {}, route) {
       confirmLabel: "删除项目",
       cancelLabel: "取消",
       message: [
-        el("p", null, `将先停止并移除该栈下的 ${total} 个服务容器与 Compose 网络，然后删除项目记录。`),
+        el(
+          "p",
+          null,
+          isManaged
+            ? `将停止并移除该栈下的 ${total} 个服务容器与 Compose 网络，并永久删除受管的项目目录。`
+            : `将停止并移除该栈下的 ${total} 个服务容器与 Compose 网络，并解除项目与工作台的绑定。`,
+        ),
         el("p", { class: "cm-mono", style: { fontSize: "0.75rem", color: "var(--godesk-muted)" } }, workingDir),
-        el("p", { class: "cm-caption" }, "此操作不可撤销；未挂载到命名卷的数据会一并丢失。"),
+        el(
+          "p",
+          { class: "cm-caption" },
+          isManaged
+            ? "此操作不可撤销；受管目录及其中文件将被永久删除，未挂载到命名卷的数据会一并丢失。"
+            : "宿主机目录及编排文件将被完整保留；此操作不可撤销，未挂载到命名卷的数据会一并丢失。",
+        ),
       ],
-      checkbox: { label: "同时移除关联数据卷（docker compose down --volumes，需后端支持）", defaultChecked: false },
-      details: `${ACTION_INFO.remove.command}\n工作目录：${workingDir}`,
+      checkbox: { label: "同时移除关联数据卷（compose down --volumes）", defaultChecked: false },
+      details: [
+        ACTION_INFO.remove.command,
+        `工作目录：${workingDir}`,
+        isManaged ? "受管项目目录将一并删除" : "宿主机目录及编排文件将被完整保留",
+        "勾选「同时移除关联数据卷」时追加 --volumes（docker compose down --volumes）",
+      ].join("\n"),
     });
     if (!result.confirmed) return;
 
@@ -1496,21 +1711,17 @@ export async function mount(root, ctx = {}, route) {
     consoleRef.setOpen(true);
 
     try {
-      if (detail && detail.totalServices > 0) {
-        const downHandle = api.runComposeAction(name, "down", (line, level) => appendConsole(line, level));
-        runningHandle = downHandle;
-        await downHandle.promise;
-        runningHandle = null;
-        appendConsole("容器与网络已停止并移除。", "info");
-      }
-      const removeHandle = api.runComposeAction(name, "remove", (line, level) => appendConsole(line, level));
+      // 单条原子流：后端负责 down 并解除/清理项目，避免两条流之间的竞态。
+      const removeHandle = api.runComposeAction(
+        name,
+        "remove",
+        (line, level) => appendConsole(line, level),
+        { removeVolumes: Boolean(removeVolumes) },
+      );
       runningHandle = removeHandle;
       await removeHandle.promise;
       runningHandle = null;
 
-      if (removeVolumes) {
-        appendConsole("已请求移除关联数据卷；当前后端适配层仅移除容器与网络，卷保留。", "warn");
-      }
       consoleRef.finish(true, `项目 ${name} 已删除`);
       if (!disposed) toast(`已删除 Compose 项目 ${name}`, "success");
 
@@ -1573,7 +1784,7 @@ export async function mount(root, ctx = {}, route) {
   function confirmDiscard() {
     return confirmDialog({
       title: "放弃未保存的更改？",
-      message: `${selectedName || "当前项目"} 的 compose.yaml 或 .env 存在未保存修改，继续会丢失这些编辑。`,
+      message: `${selectedName || "当前项目"} 的 ${configFileOf(detail)} 或 .env 存在未保存修改，继续会丢失这些编辑。`,
       confirmLabel: "放弃更改",
       cancelLabel: "继续编辑",
       danger: true,
@@ -1645,7 +1856,8 @@ export async function mount(root, ctx = {}, route) {
 
     let handle = null;
     let creating = false;
-    const templateState = { id: TEMPLATES[0].id };
+    const initialTemplate = TEMPLATES.find((template) => template.id === defaultTemplateId) || TEMPLATES[0];
+    const templateState = { id: initialTemplate.id };
 
     const nameField = inputField({
       label: "项目名称",
@@ -1662,14 +1874,14 @@ export async function mount(root, ctx = {}, route) {
     }
 
     const yamlEditor = codeEditor({
-      value: TEMPLATES[0].yaml,
-      baseline: TEMPLATES[0].yaml,
+      value: initialTemplate.yaml,
+      baseline: initialTemplate.yaml,
       language: "YAML",
       ariaLabel: "初始 compose.yaml",
     });
     const envEditor = codeEditor({
-      value: TEMPLATES[0].env,
-      baseline: TEMPLATES[0].env,
+      value: initialTemplate.env,
+      baseline: initialTemplate.env,
       language: "dotenv",
       ariaLabel: "初始 .env",
     });
@@ -1699,7 +1911,7 @@ export async function mount(root, ctx = {}, route) {
       onChange: (id) => applyTemplate(id),
     });
 
-    const templateHint = el("p", { class: "cm-caption" }, TEMPLATES[0].description);
+    const templateHint = el("p", { class: "cm-caption" }, initialTemplate.description);
 
     function applyTemplate(id) {
       const template = TEMPLATES.find((item) => item.id === id) || TEMPLATES[0];
@@ -1972,7 +2184,7 @@ export async function mount(root, ctx = {}, route) {
 
     handle = openDialog({
       title: "导入 Compose 项目",
-      help: "支持粘贴 YAML、上传 .yml/.yaml 文件（仅在浏览器内读取），或绑定宿主机已有目录（读取其中的 compose.yaml 与 .env，外部目录不会被接管写入）。",
+      help: "支持粘贴 YAML、上传 .yml/.yaml 文件（仅在浏览器内读取），或绑定宿主机已有目录（保留原目录位置，支持就地编辑与启停，删除项目时不会删除宿主机文件）。",
       body,
       actions: [cancelBtn, submitBtn],
       wide: true,
@@ -2108,6 +2320,9 @@ export async function mount(root, ctx = {}, route) {
         ? String(settings.composeWorkingDir)
         : (owner.engineContext && owner.engineContext.settings && owner.engineContext.settings.composeWorkingDir) || "";
       if (workingRoot) managedRoot = workingRoot.replace(/\/+$/, "");
+      if (settings && typeof settings.composeTemplate === "string" && settings.composeTemplate) {
+        defaultTemplateId = settings.composeTemplate;
+      }
 
       hideFatal();
       renderList();
